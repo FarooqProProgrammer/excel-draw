@@ -1,0 +1,8 @@
+{
+  "scannedAt": "2026-09-26T21:07:15+05:00",
+  "fontStack": "Geist Variable, sans-serif (@fontsource-variable/geist, package.json L15, src/index.css L4)",
+  "palette": "OKLCH custom properties (src/index.css :root)",
+  "motion": "motion-cut (no framer-motion/gsap; tw-animate-css present)",
+  "spacing": "Tailwind CSS v4 (4-pt scale)",
+  "framework": "Vite + React 19 + TypeScript"
+}
