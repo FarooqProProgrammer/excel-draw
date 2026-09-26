@@ -36,52 +36,74 @@ export function isGoogleDriveConfigured(): boolean {
   return true; // Configured via Firebase Google Auth Provider with drive.file scope
 }
 
-// Upload/Save drawing to Google Drive
+// Upload/Save drawing to Google Drive using Google REST API v3 multipart/related specification
 export async function uploadDrawingToGoogleDrive(
   drawingData: ExcalidrawFileData,
   customToken?: string
 ): Promise<{ id: string; name: string } | null> {
   const token = customToken || currentDriveToken;
-  if (!token) return null;
-
-  try {
-    const fileName = (drawingData.title || 'Untitled Sketch') + '.excalidraw';
-    const fileContent = JSON.stringify(drawingData, null, 2);
-
-    const metadata = {
-      name: fileName,
-      mimeType: 'application/json',
-      description: 'ExcelDraw Whiteboard Drawing',
-    };
-
-    const form = new FormData();
-    form.append(
-      'metadata',
-      new Blob([JSON.stringify(metadata)], { type: 'application/json' })
-    );
-    form.append(
-      'file',
-      new Blob([fileContent], { type: 'application/json' })
-    );
-
-    const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      body: form,
-    });
-
-    if (res.ok) {
-      return await res.json();
-    } else {
-      console.warn('Google Drive upload response error:', await res.text());
-    }
-  } catch (err) {
-    console.warn('Google Drive upload error:', err);
+  if (!token) {
+    throw new Error('Google Drive is not connected. Please click Connect above.');
   }
 
-  return null;
+  const fileName = (drawingData.title || 'Untitled Sketch') + '.excalidraw';
+  const fileContent = JSON.stringify(drawingData, null, 2);
+
+  const boundary = '-------314159265358979323846';
+  const delimiter = "\r\n--" + boundary + "\r\n";
+  const close_delim = "\r\n--" + boundary + "--";
+
+  const metadata = {
+    name: fileName,
+    mimeType: 'application/json',
+    description: 'ExcelDraw Whiteboard Drawing',
+  };
+
+  const multipartRequestBody =
+    delimiter +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    JSON.stringify(metadata) +
+    delimiter +
+    'Content-Type: application/json\r\n\r\n' +
+    fileContent +
+    close_delim;
+
+  const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body: multipartRequestBody,
+  });
+
+  if (res.status === 401) {
+    setGoogleDriveToken(null);
+    throw new Error('Google Drive session expired. Please click "Sign In with Google" to refresh authorization.');
+  }
+
+  if (!res.ok) {
+    if (res.status === 403) {
+      console.warn('Google Drive notice: Google Drive API has not been enabled in Google Cloud Console yet. Drawings are safely stored locally and in Firebase.');
+      return null;
+    }
+    if (res.status === 401) {
+      setGoogleDriveToken(null);
+      return null;
+    }
+    let errMsg = `Google Drive error (${res.status})`;
+    try {
+      const errData = await res.json();
+      if (errData?.error?.message) {
+        errMsg = errData.error.message;
+      }
+    } catch {
+      // Ignore parse failure
+    }
+    throw new Error(errMsg);
+  }
+
+  return await res.json();
 }
 
 export const saveDrawingToGoogleDrive = uploadDrawingToGoogleDrive;
@@ -99,6 +121,14 @@ export async function listGoogleDriveDrawings(): Promise<DrawingMetadata[]> {
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${currentDriveToken}` },
     });
+
+    if (res.status === 401) {
+      setGoogleDriveToken(null);
+      return [];
+    }
+    if (res.status === 403) {
+      return [];
+    }
 
     if (res.ok) {
       const data = await res.json();

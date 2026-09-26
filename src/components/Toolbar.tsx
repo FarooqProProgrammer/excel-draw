@@ -9,9 +9,13 @@ import {
   Square, 
   Circle, 
   Diamond, 
+  Triangle,
+  Star,
   ArrowUpRight, 
   Minus, 
   Pencil, 
+  Highlighter,
+  StickyNote,
   Type, 
   Image as ImageIcon, 
   Eraser
@@ -48,6 +52,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         { id: 'rect', icon: <Square className="w-4 h-4" strokeWidth={1.8} />, label: 'Rectangle', shortcut: 'R' },
         { id: 'diamond', icon: <Diamond className="w-4 h-4" strokeWidth={1.8} />, label: 'Diamond', shortcut: 'D' },
         { id: 'circle', icon: <Circle className="w-4 h-4" strokeWidth={1.8} />, label: 'Circle', shortcut: 'C' },
+        { id: 'triangle', icon: <Triangle className="w-4 h-4" strokeWidth={1.8} />, label: 'Triangle', shortcut: 'Y' },
+        { id: 'star', icon: <Star className="w-4 h-4" strokeWidth={1.8} />, label: 'Star', shortcut: 'S' },
         { id: 'arrow', icon: <ArrowUpRight className="w-4 h-4" strokeWidth={1.8} />, label: 'Arrow', shortcut: 'A' },
         { id: 'line', icon: <Minus className="w-4 h-4" strokeWidth={1.8} />, label: 'Line', shortcut: 'L' },
       ],
@@ -56,6 +62,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       group: 'draw',
       items: [
         { id: 'pencil', icon: <Pencil className="w-4 h-4" strokeWidth={1.8} />, label: 'Pencil', shortcut: 'P' },
+        { id: 'highlighter', icon: <Highlighter className="w-4 h-4" strokeWidth={1.8} />, label: 'Highlighter', shortcut: 'B' },
+        { id: 'sticky', icon: <StickyNote className="w-4 h-4" strokeWidth={1.8} />, label: 'Sticky Note', shortcut: 'N' },
         { id: 'text', icon: <Type className="w-4 h-4" strokeWidth={1.8} />, label: 'Text', shortcut: 'T' },
         { id: 'image', icon: <ImageIcon className="w-4 h-4" strokeWidth={1.8} />, label: 'Add Image', shortcut: 'I' },
         { id: 'eraser', icon: <Eraser className="w-4 h-4" strokeWidth={1.8} />, label: 'Eraser', shortcut: 'E' },
@@ -82,7 +90,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   return (
     <nav 
       aria-label="Drawing Tools"
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 p-1.5 rounded-2xl hallmark-dock transition-all"
+      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 p-1.5 rounded-2xl hallmark-dock transition-all max-w-[95vw] overflow-x-auto shadow-dock"
     >
       <input
         type="file"
@@ -96,9 +104,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {toolGroups.map((group, groupIdx) => (
         <React.Fragment key={group.group}>
           {groupIdx > 0 && (
-            <div className="h-5 w-px bg-[var(--color-rule)] my-auto mx-0.5" aria-hidden="true" />
+            <div className="h-5 w-px bg-[var(--color-rule)] my-auto mx-0.5 shrink-0" aria-hidden="true" />
           )}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             {group.items.map((tool) => {
               const isActive = activeTool === tool.id;
               return (

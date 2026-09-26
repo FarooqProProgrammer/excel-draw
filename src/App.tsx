@@ -30,7 +30,7 @@ function App() {
   const [drawingId, setDrawingId] = useState<string>(generateId());
   const [title, setTitle] = useState<string>('Untitled Sketch');
   const [elements, setElements] = useState<CanvasElement[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeTool, setActiveTool] = useState<ToolType>('select');
 
   // Styling properties
@@ -73,7 +73,7 @@ function App() {
       const prevStep = historyStep - 1;
       setHistoryStep(prevStep);
       setElements(history[prevStep]);
-      setSelectedId(null);
+      setSelectedIds([]);
     }
   }, [historyStep, history]);
 
@@ -82,7 +82,7 @@ function App() {
       const nextStep = historyStep + 1;
       setHistoryStep(nextStep);
       setElements(history[nextStep]);
-      setSelectedId(null);
+      setSelectedIds([]);
     }
   }, [historyStep, history]);
 
@@ -142,6 +142,7 @@ function App() {
           setElements(data.elements || []);
           setHistory([data.elements || []]);
           setHistoryStep(0);
+          setSelectedIds([]);
         }
       });
     }
@@ -183,6 +184,86 @@ function App() {
     };
   }, [elements, title, drawingId, user?.uid, refreshDrawingsList]);
 
+  // Group Selected Elements
+  const handleGroupSelected = useCallback(() => {
+    if (selectedIds.length < 2) return;
+    const newGroupId = 'grp_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+    setElements((prev) =>
+      prev.map((el) => (selectedIds.includes(el.id) ? { ...el, groupId: newGroupId } : el))
+    );
+    commitHistory();
+  }, [selectedIds, commitHistory]);
+
+  // Ungroup Selected Elements
+  const handleUngroupSelected = useCallback(() => {
+    const targetGroupIds = new Set(
+      elements.filter((el) => selectedIds.includes(el.id) && el.groupId).map((el) => el.groupId!)
+    );
+    if (targetGroupIds.size === 0) return;
+
+    setElements((prev) =>
+      prev.map((el) =>
+        el.groupId && targetGroupIds.has(el.groupId) ? { ...el, groupId: undefined } : el
+      )
+    );
+    commitHistory();
+  }, [elements, selectedIds, commitHistory]);
+
+  // Duplicate Selected Elements
+  const handleDuplicateSelected = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const targets = elements.filter((el) => selectedIds.includes(el.id));
+    if (targets.length === 0) return;
+
+    const groupIdMap = new Map<string, string>();
+    targets.forEach((el) => {
+      if (el.groupId && !groupIdMap.has(el.groupId)) {
+        groupIdMap.set(
+          el.groupId,
+          'grp_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7)
+        );
+      }
+    });
+
+    const newElements: CanvasElement[] = targets.map((target) => {
+      const duplicateId = 'shape_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now();
+      const newGroupId = target.groupId ? groupIdMap.get(target.groupId) : undefined;
+
+      return {
+        ...target,
+        id: duplicateId,
+        groupId: newGroupId,
+        x: target.x + 20,
+        y: target.y + 20,
+        points: target.points ? target.points.map((p) => p + 20) : undefined,
+      };
+    });
+
+    setElements((prev) => [...prev, ...newElements]);
+    setSelectedIds(newElements.map((el) => el.id));
+    commitHistory();
+  }, [elements, selectedIds, commitHistory]);
+
+  // Delete Selected Elements
+  const handleDeleteSelected = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    setElements((prev) => prev.filter((el) => !selectedIds.includes(el.id)));
+    setSelectedIds([]);
+    commitHistory();
+  }, [selectedIds, commitHistory]);
+
+  // Update properties on selected elements
+  const handleUpdateSelectedElement = useCallback(
+    (patch: Partial<CanvasElement>) => {
+      if (selectedIds.length === 0) return;
+      setElements((prev) =>
+        prev.map((el) => (selectedIds.includes(el.id) ? { ...el, ...patch } : el))
+      );
+      commitHistory();
+    },
+    [selectedIds, commitHistory]
+  );
+
   // Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -190,42 +271,88 @@ function App() {
         return;
       }
 
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
-        setElements((prev) => prev.filter((el) => el.id !== selectedId));
-        setSelectedId(null);
-        commitHistory();
-      } else if (e.ctrlKey && e.key === 'z') {
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+          return;
+        }
+        if (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z')) {
+          e.preventDefault();
+          handleRedo();
+          return;
+        }
+        if (e.key.toLowerCase() === 'g' && !e.shiftKey) {
+          e.preventDefault();
+          handleGroupSelected();
+          return;
+        }
+        if (e.key.toLowerCase() === 'g' && e.shiftKey) {
+          e.preventDefault();
+          handleUngroupSelected();
+          return;
+        }
+        if (e.key.toLowerCase() === 'd') {
+          e.preventDefault();
+          handleDuplicateSelected();
+          return;
+        }
+        if (e.key.toLowerCase() === 'a') {
+          e.preventDefault();
+          setSelectedIds(elements.map((el) => el.id));
+          return;
+        }
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0) {
         e.preventDefault();
-        handleUndo();
-      } else if (e.ctrlKey && (e.key === 'y' || (e.shiftKey && e.key === 'z'))) {
-        e.preventDefault();
-        handleRedo();
-      } else if (e.key === '1' || e.key === 'v') {
+        handleDeleteSelected();
+        return;
+      }
+
+      if (e.key === '1' || e.key.toLowerCase() === 'v') {
         setActiveTool('select');
-      } else if (e.key === '2' || e.key === 'h') {
+      } else if (e.key === '2' || e.key.toLowerCase() === 'h') {
         setActiveTool('pan');
-      } else if (e.key === '3' || e.key === 'r') {
+      } else if (e.key === '3' || e.key.toLowerCase() === 'r') {
         setActiveTool('rect');
-      } else if (e.key === '4' || e.key === 'd') {
+      } else if (e.key === '4' || e.key.toLowerCase() === 'd') {
         setActiveTool('diamond');
-      } else if (e.key === '5' || e.key === 'c') {
+      } else if (e.key === '5' || e.key.toLowerCase() === 'c') {
         setActiveTool('circle');
-      } else if (e.key === '6' || e.key === 'a') {
+      } else if (e.key.toLowerCase() === 'y') {
+        setActiveTool('triangle');
+      } else if (e.key.toLowerCase() === 's') {
+        setActiveTool('star');
+      } else if (e.key === '6' || e.key.toLowerCase() === 'a') {
         setActiveTool('arrow');
-      } else if (e.key === '7' || e.key === 'l') {
+      } else if (e.key === '7' || e.key.toLowerCase() === 'l') {
         setActiveTool('line');
-      } else if (e.key === '8' || e.key === 'p') {
+      } else if (e.key === '8' || e.key.toLowerCase() === 'p') {
         setActiveTool('pencil');
-      } else if (e.key === '9' || e.key === 't') {
+      } else if (e.key.toLowerCase() === 'b') {
+        setActiveTool('highlighter');
+      } else if (e.key.toLowerCase() === 'n') {
+        setActiveTool('sticky');
+      } else if (e.key === '9' || e.key.toLowerCase() === 't') {
         setActiveTool('text');
-      } else if (e.key === 'e') {
+      } else if (e.key.toLowerCase() === 'e') {
         setActiveTool('eraser');
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedId, commitHistory, handleUndo, handleRedo]);
+  }, [
+    elements,
+    selectedIds,
+    handleGroupSelected,
+    handleUngroupSelected,
+    handleDuplicateSelected,
+    handleDeleteSelected,
+    handleUndo,
+    handleRedo,
+  ]);
 
   // Handle New Drawing
   const handleNewDrawing = () => {
@@ -233,7 +360,7 @@ function App() {
     setDrawingId(newId);
     setTitle('Untitled Sketch');
     setElements([]);
-    setSelectedId(null);
+    setSelectedIds([]);
     setHistory([[]]);
     setHistoryStep(0);
     setViewport({ x: 0, y: 0, scale: 1 });
@@ -241,34 +368,6 @@ function App() {
     const url = new URL(window.location.href);
     url.searchParams.set('d', newId);
     window.history.pushState({}, '', url.toString());
-  };
-
-  // Duplicate Selected Element
-  const handleDuplicateSelected = () => {
-    if (!selectedId) return;
-    const target = elements.find((el) => el.id === selectedId);
-    if (!target) return;
-
-    const duplicateId = 'shape_' + Date.now();
-    const duplicated: CanvasElement = {
-      ...target,
-      id: duplicateId,
-      x: target.x + 20,
-      y: target.y + 20,
-      points: target.points ? target.points.map((p) => p + 20) : undefined,
-    };
-
-    setElements((prev) => [...prev, duplicated]);
-    setSelectedId(duplicateId);
-    commitHistory();
-  };
-
-  // Delete Selected Element
-  const handleDeleteSelected = () => {
-    if (!selectedId) return;
-    setElements((prev) => prev.filter((el) => el.id !== selectedId));
-    setSelectedId(null);
-    commitHistory();
   };
 
   // Image Upload Handler
@@ -304,7 +403,7 @@ function App() {
         };
 
         setElements((prev) => [...prev, newEl]);
-        setSelectedId(newId);
+        setSelectedIds([newId]);
         setActiveTool('select');
         commitHistory();
       };
@@ -312,7 +411,9 @@ function App() {
     reader.readAsDataURL(file);
   };
 
-  const selectedElement = elements.find((el) => el.id === selectedId) || null;
+  const selectedElements = elements.filter((el) => selectedIds.includes(el.id));
+  const canGroup = selectedIds.length >= 2;
+  const canUngroup = selectedElements.some((el) => !!el.groupId);
 
   const currentDrawing: ExcalidrawFileData = {
     id: drawingId,
@@ -359,13 +460,13 @@ function App() {
         <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex">
           <div className="pointer-events-auto">
             <PropertiesPanel
-              selectedElement={selectedElement}
+              selectedElements={selectedElements}
               strokeColor={strokeColor}
               setStrokeColor={(c) => {
                 setStrokeColor(c);
-                if (selectedId) {
+                if (selectedIds.length > 0) {
                   setElements((prev) =>
-                    prev.map((el) => (el.id === selectedId ? { ...el, stroke: c } : el))
+                    prev.map((el) => (selectedIds.includes(el.id) ? { ...el, stroke: c } : el))
                   );
                   commitHistory();
                 }
@@ -373,9 +474,9 @@ function App() {
               fillColor={fillColor}
               setFillColor={(c) => {
                 setFillColor(c);
-                if (selectedId) {
+                if (selectedIds.length > 0) {
                   setElements((prev) =>
-                    prev.map((el) => (el.id === selectedId ? { ...el, fill: c } : el))
+                    prev.map((el) => (selectedIds.includes(el.id) ? { ...el, fill: c } : el))
                   );
                   commitHistory();
                 }
@@ -383,17 +484,30 @@ function App() {
               strokeWidth={strokeWidth}
               setStrokeWidth={(w) => {
                 setStrokeWidth(w);
-                if (selectedId) {
+                if (selectedIds.length > 0) {
                   setElements((prev) =>
-                    prev.map((el) => (el.id === selectedId ? { ...el, strokeWidth: w } : el))
+                    prev.map((el) => (selectedIds.includes(el.id) ? { ...el, strokeWidth: w } : el))
                   );
                   commitHistory();
                 }
               }}
               opacity={opacity}
-              setOpacity={setOpacity}
+              setOpacity={(op) => {
+                setOpacity(op);
+                if (selectedIds.length > 0) {
+                  setElements((prev) =>
+                    prev.map((el) => (selectedIds.includes(el.id) ? { ...el, opacity: op } : el))
+                  );
+                  commitHistory();
+                }
+              }}
               onDeleteSelected={handleDeleteSelected}
               onDuplicateSelected={handleDuplicateSelected}
+              onGroupSelected={handleGroupSelected}
+              onUngroupSelected={handleUngroupSelected}
+              onUpdateElementProperties={handleUpdateSelectedElement}
+              canGroup={canGroup}
+              canUngroup={canUngroup}
             />
           </div>
         </div>
@@ -422,8 +536,8 @@ function App() {
       <KonvaCanvas
         elements={elements}
         setElements={setElements}
-        selectedId={selectedId}
-        setSelectedId={setSelectedId}
+        selectedIds={selectedIds}
+        setSelectedIds={setSelectedIds}
         activeTool={activeTool}
         setActiveTool={setActiveTool}
         strokeColor={strokeColor}

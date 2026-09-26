@@ -2,21 +2,24 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { 
   Stage, 
   Layer, 
+  Group,
   Rect, 
   Circle, 
   Line, 
   Arrow, 
+  Star,
   Text as KonvaText, 
   Image as KonvaImage, 
   Transformer 
 } from 'react-konva';
+import { TextFormattingBar } from './TextFormattingBar';
 import type { CanvasElement, ToolType, CanvasViewport } from '../types/canvas';
 
 interface KonvaCanvasProps {
   elements: CanvasElement[];
   setElements: (elements: CanvasElement[] | ((prev: CanvasElement[]) => CanvasElement[])) => void;
-  selectedId: string | null;
-  setSelectedId: (id: string | null) => void;
+  selectedIds: string[];
+  setSelectedIds: (ids: string[] | ((prev: string[]) => string[])) => void;
   activeTool: ToolType;
   setActiveTool: (tool: ToolType) => void;
   strokeColor: string;
@@ -29,8 +32,38 @@ interface KonvaCanvasProps {
   stageRef: React.RefObject<any>;
 }
 
+// Normalizer for elements (converts legacy absolute-points line/arrow to local x,y + relative points)
+export const normalizeElement = (el: CanvasElement): CanvasElement => {
+  if (
+    (el.type === 'arrow' || el.type === 'line' || el.type === 'pencil' || el.type === 'highlighter') &&
+    el.x === 0 &&
+    el.y === 0 &&
+    el.points &&
+    el.points.length >= 2 &&
+    (el.points[0] !== 0 || el.points[1] !== 0)
+  ) {
+    const startX = el.points[0];
+    const startY = el.points[1];
+    return {
+      ...el,
+      x: startX,
+      y: startY,
+      points: el.points.map((val, idx) => (idx % 2 === 0 ? val - startX : val - startY)),
+    };
+  }
+  return el;
+};
+
 // Helper to render HTMLImage in Konva
-const URLImage = ({ element, isSelected, onSelect, onChange }: any) => {
+const URLImage = ({
+  element,
+  isSelected,
+  onSelect,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onChange,
+}: any) => {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
 
   useEffect(() => {
@@ -58,13 +91,9 @@ const URLImage = ({ element, isSelected, onSelect, onChange }: any) => {
       draggable={isSelected}
       onClick={onSelect}
       onTap={onSelect}
-      onDragEnd={(e) => {
-        onChange({
-          ...element,
-          x: e.target.x(),
-          y: e.target.y(),
-        });
-      }}
+      onDragStart={onDragStart}
+      onDragMove={onDragMove}
+      onDragEnd={onDragEnd}
       onTransformEnd={(e) => {
         const node = e.target;
         onChange({
@@ -83,8 +112,8 @@ const URLImage = ({ element, isSelected, onSelect, onChange }: any) => {
 export const KonvaCanvas = ({
   elements,
   setElements,
-  selectedId,
-  setSelectedId,
+  selectedIds,
+  setSelectedIds,
   activeTool,
   setActiveTool,
   strokeColor,
@@ -101,8 +130,35 @@ export const KonvaCanvas = ({
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [editingTextPos, setEditingTextPos] = useState<{ x: number; y: number } | null>(null);
   const [editingTextValue, setEditingTextValue] = useState('');
+  const [editingFontSize, setEditingFontSize] = useState<number>(20);
+  const [editingFontStyle, setEditingFontStyle] = useState<string>('normal');
+  const [editingAlign, setEditingAlign] = useState<'left' | 'center' | 'right'>('left');
+  const [editingFontFamily, setEditingFontFamily] = useState<string>('sans-serif');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Marquee selection box state
+  const [selectionBox, setSelectionBox] = useState<{
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+  } | null>(null);
 
   const transformerRef = useRef<any>(null);
+  const dragStartMapRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+
+  // Automatically normalize any legacy elements once on load
+  useEffect(() => {
+    let hasLegacy = false;
+    const normalized = elements.map((el) => {
+      const fixed = normalizeElement(el);
+      if (fixed !== el) hasLegacy = true;
+      return fixed;
+    });
+    if (hasLegacy) {
+      setElements(normalized);
+    }
+  }, [elements, setElements]);
 
   // Resize handler
   useEffect(() => {
@@ -116,18 +172,23 @@ export const KonvaCanvas = ({
   // Update Transformer when selection changes
   useEffect(() => {
     if (!transformerRef.current) return;
-    if (selectedId && activeTool === 'select') {
+    if (selectedIds.length > 0 && activeTool === 'select') {
       const stage = stageRef.current;
-      const selectedNode = stage.findOne('#' + selectedId);
-      if (selectedNode) {
-        transformerRef.current.nodes([selectedNode]);
-        transformerRef.current.getLayer()?.batchDraw();
-        return;
+      if (stage) {
+        const nodes = selectedIds
+          .map((id) => stage.findOne('#' + id))
+          .filter(Boolean);
+
+        if (nodes.length > 0) {
+          transformerRef.current.nodes(nodes);
+          transformerRef.current.getLayer()?.batchDraw();
+          return;
+        }
       }
     }
     transformerRef.current.nodes([]);
     transformerRef.current.getLayer()?.batchDraw();
-  }, [selectedId, activeTool, elements, stageRef]);
+  }, [selectedIds, activeTool, elements, stageRef]);
 
   // Transform coordinates from screen to canvas space
   const getCanvasPoint = useCallback(
@@ -141,6 +202,158 @@ export const KonvaCanvas = ({
     },
     [viewport]
   );
+
+  // Helper to calculate shape origin accounting for centered shapes
+  const getShapeOrigin = (node: any, item: CanvasElement) => {
+    if (item.type === 'circle' || item.type === 'star') {
+      return {
+        x: node.x() - (item.width || 0) / 2,
+        y: node.y() - (item.height || 0) / 2,
+      };
+    }
+    return {
+      x: node.x(),
+      y: node.y(),
+    };
+  };
+
+  // Select element with group awareness & Shift-toggle
+  const handleSelectElement = useCallback(
+    (targetId: string, isShift: boolean) => {
+      if (activeTool !== 'select') return;
+      const target = elements.find((el) => el.id === targetId);
+      if (!target) return;
+
+      // Group elements belong together
+      const groupIds = target.groupId
+        ? elements.filter((el) => el.groupId === target.groupId).map((el) => el.id)
+        : [target.id];
+
+      if (isShift) {
+        const allPresent = groupIds.every((id) => selectedIds.includes(id));
+        if (allPresent) {
+          setSelectedIds((prev) => prev.filter((id) => !groupIds.includes(id)));
+        } else {
+          setSelectedIds((prev) => Array.from(new Set([...prev, ...groupIds])));
+        }
+      } else {
+        setSelectedIds(groupIds);
+      }
+    },
+    [elements, selectedIds, activeTool, setSelectedIds]
+  );
+
+  // Multi-element dragging handlers
+  const handleShapeDragStart = (_e: any, draggedEl: CanvasElement) => {
+    let currentSelectedIds = selectedIds;
+    if (!selectedIds.includes(draggedEl.id)) {
+      const groupIds = draggedEl.groupId
+        ? elements.filter((item) => item.groupId === draggedEl.groupId).map((item) => item.id)
+        : [draggedEl.id];
+      setSelectedIds(groupIds);
+      currentSelectedIds = groupIds;
+    }
+
+    const newMap = new Map<string, { x: number; y: number }>();
+    elements.forEach((item) => {
+      if (currentSelectedIds.includes(item.id)) {
+        newMap.set(item.id, {
+          x: item.x,
+          y: item.y,
+        });
+      }
+    });
+    dragStartMapRef.current = newMap;
+  };
+
+  const handleShapeDragMove = (e: any, draggedEl: CanvasElement) => {
+    const startData = dragStartMapRef.current.get(draggedEl.id);
+    if (!startData) return;
+
+    const isCenterShape = draggedEl.type === 'circle' || draggedEl.type === 'star';
+    const offsetX = isCenterShape ? (draggedEl.width || 0) / 2 : 0;
+    const offsetY = isCenterShape ? (draggedEl.height || 0) / 2 : 0;
+
+    const dx = e.target.x() - (startData.x + offsetX);
+    const dy = e.target.y() - (startData.y + offsetY);
+
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    dragStartMapRef.current.forEach((otherStart, otherId) => {
+      if (otherId === draggedEl.id) return;
+      const otherNode = stage.findOne('#' + otherId);
+      if (!otherNode) return;
+
+      const otherEl = elements.find((item) => item.id === otherId);
+      if (!otherEl) return;
+
+      const otherIsCenter = otherEl.type === 'circle' || otherEl.type === 'star';
+      const otherOffX = otherIsCenter ? (otherEl.width || 0) / 2 : 0;
+      const otherOffY = otherIsCenter ? (otherEl.height || 0) / 2 : 0;
+
+      otherNode.position({
+        x: otherStart.x + otherOffX + dx,
+        y: otherStart.y + otherOffY + dy,
+      });
+    });
+
+    transformerRef.current?.update();
+  };
+
+  const handleShapeDragEnd = (e: any, draggedEl: CanvasElement) => {
+    const startData = dragStartMapRef.current.get(draggedEl.id);
+    if (!startData) {
+      dragStartMapRef.current.clear();
+      return;
+    }
+
+    const isCenterShape = draggedEl.type === 'circle' || draggedEl.type === 'star';
+    const offsetX = isCenterShape ? (draggedEl.width || 0) / 2 : 0;
+    const offsetY = isCenterShape ? (draggedEl.height || 0) / 2 : 0;
+
+    const dx = e.target.x() - (startData.x + offsetX);
+    const dy = e.target.y() - (startData.y + offsetY);
+
+    const movedIds = new Set(dragStartMapRef.current.keys());
+
+    setElements((prev) =>
+      prev.map((item) => {
+        if (!movedIds.has(item.id)) return item;
+        const initial = dragStartMapRef.current.get(item.id);
+        if (!initial) return item;
+
+        return {
+          ...item,
+          x: initial.x + dx,
+          y: initial.y + dy,
+        };
+      })
+    );
+
+    dragStartMapRef.current.clear();
+    if (onCommitHistory) onCommitHistory();
+  };
+
+  const handleShapeTransformEnd = (e: any, el: CanvasElement) => {
+    const node = e.target;
+    const origin = getShapeOrigin(node, el);
+    setElements((prev) =>
+      prev.map((item) =>
+        item.id === el.id
+          ? {
+              ...item,
+              x: origin.x,
+              y: origin.y,
+              rotation: node.rotation(),
+              scaleX: node.scaleX(),
+              scaleY: node.scaleY(),
+            }
+          : item
+      )
+    );
+    if (onCommitHistory) onCommitHistory();
+  };
 
   // Mouse Down / Touch Start
   const handleMouseDown = (e: any) => {
@@ -157,15 +370,29 @@ export const KonvaCanvas = ({
 
     if (activeTool === 'select') {
       if (clickedOnEmpty) {
-        setSelectedId(null);
+        if (!e.evt.shiftKey) {
+          setSelectedIds([]);
+        }
+        setSelectionBox({
+          startX: pt.x,
+          startY: pt.y,
+          currentX: pt.x,
+          currentY: pt.y,
+        });
       }
       return;
     }
 
     if (activeTool === 'eraser') {
       if (!clickedOnEmpty && e.target.id()) {
-        setElements((prev) => prev.filter((el) => el.id !== e.target.id()));
-        if (selectedId === e.target.id()) setSelectedId(null);
+        const clickedId = e.target.id();
+        const clickedEl = elements.find((item) => item.id === clickedId);
+        const toRemoveIds = clickedEl?.groupId
+          ? elements.filter((item) => item.groupId === clickedEl.groupId).map((item) => item.id)
+          : [clickedId];
+
+        setElements((prev) => prev.filter((el) => !toRemoveIds.includes(el.id)));
+        setSelectedIds((prev) => prev.filter((id) => !toRemoveIds.includes(id)));
         if (onCommitHistory) onCommitHistory();
       }
       return;
@@ -179,21 +406,63 @@ export const KonvaCanvas = ({
         x: pt.x,
         y: pt.y,
         text: 'Type text here',
-        fontSize: 22,
+        fontSize: 20,
         fontFamily: 'sans-serif',
+        fontStyle: 'normal',
+        align: 'left',
         stroke: strokeColor,
         fill: strokeColor,
         strokeWidth: 1,
         opacity,
       };
       setElements((prev) => [...prev, newElement]);
-      setSelectedId(newId);
+      setSelectedIds([newId]);
       setActiveTool('select');
       setEditingTextId(newId);
       setEditingTextValue('Type text here');
+      setEditingFontSize(20);
+      setEditingFontStyle('normal');
+      setEditingAlign('left');
+      setEditingFontFamily('sans-serif');
       setEditingTextPos({
         x: pt.x * viewport.scale + viewport.x,
         y: pt.y * viewport.scale + viewport.y,
+      });
+      if (onCommitHistory) onCommitHistory();
+      return;
+    }
+
+    if (activeTool === 'sticky') {
+      const newId = 'sticky_' + Date.now();
+      const newElement: CanvasElement = {
+        id: newId,
+        type: 'sticky',
+        x: pt.x,
+        y: pt.y,
+        width: 140,
+        height: 140,
+        text: 'Note...',
+        fontSize: 15,
+        fontFamily: 'sans-serif',
+        fontStyle: 'normal',
+        align: 'left',
+        stroke: '#ca8a04',
+        fill: fillColor === 'transparent' ? '#fef08a' : fillColor,
+        strokeWidth: 1,
+        opacity: 0.95,
+      };
+      setElements((prev) => [...prev, newElement]);
+      setSelectedIds([newId]);
+      setActiveTool('select');
+      setEditingTextId(newId);
+      setEditingTextValue('Note...');
+      setEditingFontSize(15);
+      setEditingFontStyle('normal');
+      setEditingAlign('left');
+      setEditingFontFamily('sans-serif');
+      setEditingTextPos({
+        x: pt.x * viewport.scale + viewport.x + 10,
+        y: pt.y * viewport.scale + viewport.y + 10,
       });
       if (onCommitHistory) onCommitHistory();
       return;
@@ -229,6 +498,33 @@ export const KonvaCanvas = ({
         strokeWidth,
         opacity,
       };
+    } else if (activeTool === 'triangle') {
+      newEl = {
+        id: newId,
+        type: 'triangle',
+        x: pt.x,
+        y: pt.y,
+        width: 1,
+        height: 1,
+        points: [0, 0, 0, 0, 0, 0],
+        stroke: strokeColor,
+        fill: fillColor === 'transparent' ? '' : fillColor,
+        strokeWidth,
+        opacity,
+      };
+    } else if (activeTool === 'star') {
+      newEl = {
+        id: newId,
+        type: 'star',
+        x: pt.x,
+        y: pt.y,
+        width: 1,
+        height: 1,
+        stroke: strokeColor,
+        fill: fillColor === 'transparent' ? '' : fillColor,
+        strokeWidth,
+        opacity,
+      };
     } else if (activeTool === 'diamond') {
       newEl = {
         id: newId,
@@ -247,9 +543,9 @@ export const KonvaCanvas = ({
       newEl = {
         id: newId,
         type: 'arrow',
-        x: 0,
-        y: 0,
-        points: [pt.x, pt.y, pt.x, pt.y],
+        x: pt.x,
+        y: pt.y,
+        points: [0, 0, 0, 0],
         stroke: strokeColor,
         fill: strokeColor,
         strokeWidth,
@@ -259,22 +555,34 @@ export const KonvaCanvas = ({
       newEl = {
         id: newId,
         type: 'line',
-        x: 0,
-        y: 0,
-        points: [pt.x, pt.y, pt.x, pt.y],
+        x: pt.x,
+        y: pt.y,
+        points: [0, 0, 0, 0],
         stroke: strokeColor,
         fill: fillColor,
         strokeWidth,
         opacity,
+      };
+    } else if (activeTool === 'highlighter') {
+      newEl = {
+        id: newId,
+        type: 'highlighter',
+        x: pt.x,
+        y: pt.y,
+        points: [0, 0],
+        stroke: strokeColor || '#f59e0b',
+        fill: 'transparent',
+        strokeWidth: 16,
+        opacity: 0.4,
       };
     } else {
       // pencil
       newEl = {
         id: newId,
         type: 'pencil',
-        x: 0,
-        y: 0,
-        points: [pt.x, pt.y],
+        x: pt.x,
+        y: pt.y,
+        points: [0, 0],
         stroke: strokeColor,
         fill: 'transparent',
         strokeWidth,
@@ -283,42 +591,65 @@ export const KonvaCanvas = ({
     }
 
     setElements((prev) => [...prev, newEl]);
-    setSelectedId(newId);
+    setSelectedIds([newId]);
   };
 
   // Mouse Move / Touch Move
-  const handleMouseMove = () => {
-    if (!isDrawing) return;
+  const handleMouseMove = (_e?: any) => {
     const stage = stageRef.current;
     if (!stage) return;
 
     const pt = getCanvasPoint(stage);
 
+    // Marquee selection drag
+    if (selectionBox) {
+      setSelectionBox((prev) => (prev ? { ...prev, currentX: pt.x, currentY: pt.y } : null));
+      return;
+    }
+
+    if (!isDrawing) return;
+
     setElements((prev) => {
       if (prev.length === 0) return prev;
       const last = { ...prev[prev.length - 1] };
 
-      if (last.type === 'rect' || last.type === 'circle') {
+      if (last.type === 'rect') {
         last.width = pt.x - last.x;
         last.height = pt.y - last.y;
+      } else if (last.type === 'circle') {
+        const radius = Math.sqrt(Math.pow(pt.x - last.x, 2) + Math.pow(pt.y - last.y, 2));
+        last.width = radius * 2;
+        last.height = radius * 2;
+      } else if (last.type === 'triangle') {
+        const w = pt.x - last.x;
+        const h = pt.y - last.y;
+        last.width = Math.abs(w);
+        last.height = Math.abs(h);
+        last.points = [
+          w / 2, 0,
+          w, h,
+          0, h
+        ];
+      } else if (last.type === 'star') {
+        const radius = Math.sqrt(Math.pow(pt.x - last.x, 2) + Math.pow(pt.y - last.y, 2));
+        last.width = radius * 2;
+        last.height = radius * 2;
       } else if (last.type === 'diamond') {
         const w = pt.x - last.x;
         const h = pt.y - last.y;
-        last.width = w;
-        last.height = h;
+        last.width = Math.abs(w);
+        last.height = Math.abs(h);
         last.points = [
-          w / 2, 0,       // top
-          w, h / 2,       // right
-          w / 2, h,       // bottom
-          0, h / 2,       // left
+          w / 2, 0,
+          w, h / 2,
+          w / 2, h,
+          0, h / 2
         ];
       } else if (last.type === 'arrow' || last.type === 'line') {
-        if (last.points && last.points.length >= 2) {
-          last.points = [last.points[0], last.points[1], pt.x, pt.y];
-        }
-      } else if (last.type === 'pencil') {
+        last.points = [0, 0, pt.x - last.x, pt.y - last.y];
+      } else if (last.type === 'pencil' || last.type === 'highlighter') {
         if (last.points) {
-          last.points = [...last.points, pt.x, pt.y];
+          last.points = [...last.points, pt.x - last.x, pt.y - last.y];
         }
       }
 
@@ -327,11 +658,65 @@ export const KonvaCanvas = ({
   };
 
   // Mouse Up / Touch End
-  const handleMouseUp = () => {
+  const handleMouseUp = (e: any) => {
+    // Process Marquee selection box on mouse up
+    if (selectionBox) {
+      const minX = Math.min(selectionBox.startX, selectionBox.currentX);
+      const maxX = Math.max(selectionBox.startX, selectionBox.currentX);
+      const minY = Math.min(selectionBox.startY, selectionBox.currentY);
+      const maxY = Math.max(selectionBox.startY, selectionBox.currentY);
+      const width = maxX - minX;
+      const height = maxY - minY;
+
+      if (width > 4 || height > 4) {
+        const intersectedIds: string[] = [];
+
+        elements.forEach((el) => {
+          let elMinX = el.x;
+          let elMinY = el.y;
+          let elMaxX = el.x + (el.width || 0);
+          let elMaxY = el.y + (el.height || 0);
+
+          if (el.points && el.points.length >= 2) {
+            const pxs: number[] = [];
+            const pys: number[] = [];
+            for (let i = 0; i < el.points.length; i += 2) {
+              pxs.push(el.x + el.points[i]);
+              pys.push(el.y + el.points[i + 1]);
+            }
+            elMinX = Math.min(...pxs);
+            elMaxX = Math.max(...pxs);
+            elMinY = Math.min(...pys);
+            elMaxY = Math.max(...pys);
+          }
+
+          // AABB bounding box intersection
+          const overlaps = !(elMaxX < minX || elMinX > maxX || elMaxY < minY || elMinY > maxY);
+          if (overlaps) {
+            intersectedIds.push(el.id);
+          }
+        });
+
+        // Expand to include entire groups if any member was caught in marquee
+        const finalSelected = new Set(e.evt?.shiftKey ? selectedIds : []);
+        intersectedIds.forEach((id) => {
+          const el = elements.find((item) => item.id === id);
+          if (el && el.groupId) {
+            elements.filter((item) => item.groupId === el.groupId).forEach((item) => finalSelected.add(item.id));
+          } else {
+            finalSelected.add(id);
+          }
+        });
+
+        setSelectedIds(Array.from(finalSelected));
+      }
+      setSelectionBox(null);
+    }
+
     if (isDrawing) {
       setIsDrawing(false);
       // Auto-switch back to select tool after creating shape
-      if (activeTool !== 'pencil' && activeTool !== 'eraser') {
+      if (activeTool !== 'pencil' && activeTool !== 'highlighter' && activeTool !== 'eraser') {
         setActiveTool('select');
       }
       if (onCommitHistory) onCommitHistory();
@@ -373,12 +758,254 @@ export const KonvaCanvas = ({
     }
   };
 
-  const handleTextEditSubmit = () => {
-    if (editingTextId && editingTextValue.trim()) {
+  const handleApplyHeading = (level: 1 | 2 | 3 | 0) => {
+    let size = 16;
+    let style = 'normal';
+    if (level === 1) {
+      size = 32;
+      style = 'bold';
+    } else if (level === 2) {
+      size = 24;
+      style = 'bold';
+    } else if (level === 3) {
+      size = 20;
+      style = 'bold';
+    }
+
+    setEditingFontSize(size);
+    setEditingFontStyle(style);
+    if (editingTextId) {
       setElements((prev) =>
-        prev.map((el) => (el.id === editingTextId ? { ...el, text: editingTextValue } : el))
+        prev.map((el) =>
+          el.id === editingTextId
+            ? { ...el, fontSize: size, fontStyle: style }
+            : el
+        )
       );
-      if (onCommitHistory) onCommitHistory();
+    }
+  };
+
+  const handleApplyList = (type: 'bullet' | 'number' | 'check') => {
+    const text = editingTextValue;
+    const lines = text.split('\n');
+
+    let newLines: string[] = [];
+    if (type === 'bullet') {
+      const allBullets = lines.every((l) => l.startsWith('• '));
+      if (allBullets) {
+        newLines = lines.map((l) => l.replace(/^•\s*/, ''));
+      } else {
+        newLines = lines.map((l) => {
+          const cleaned = l.replace(/^(\d+\.|\•|\[[ xX]?\])\s*/, '');
+          return `• ${cleaned}`;
+        });
+      }
+    } else if (type === 'number') {
+      const allNumbers = lines.every((l, i) => l.startsWith(`${i + 1}. `));
+      if (allNumbers) {
+        newLines = lines.map((l) => l.replace(/^\d+\.\s*/, ''));
+      } else {
+        newLines = lines.map((l, i) => {
+          const cleaned = l.replace(/^(\d+\.|\•|\[[ xX]?\])\s*/, '');
+          return `${i + 1}. ${cleaned}`;
+        });
+      }
+    } else if (type === 'check') {
+      const allCheck = lines.every((l) => /^\[([ xX]?)\]\s/.test(l));
+      if (allCheck) {
+        newLines = lines.map((l) => l.replace(/^\[([ xX]?)\]\s*/, ''));
+      } else {
+        newLines = lines.map((l) => {
+          const cleaned = l.replace(/^(\d+\.|\•|\[[ xX]?\])\s*/, '');
+          return `[ ] ${cleaned}`;
+        });
+      }
+    }
+
+    const newVal = newLines.join('\n');
+    setEditingTextValue(newVal);
+    if (editingTextId) {
+      setElements((prev) =>
+        prev.map((el) => (el.id === editingTextId ? { ...el, text: newVal } : el))
+      );
+    }
+  };
+
+  const handleSetFontStyle = (style: string) => {
+    setEditingFontStyle(style);
+    if (editingTextId) {
+      setElements((prev) =>
+        prev.map((el) => (el.id === editingTextId ? { ...el, fontStyle: style } : el))
+      );
+    }
+  };
+
+  const handleSetAlign = (newAlign: 'left' | 'center' | 'right') => {
+    setEditingAlign(newAlign);
+    if (editingTextId) {
+      setElements((prev) =>
+        prev.map((el) => (el.id === editingTextId ? { ...el, align: newAlign } : el))
+      );
+    }
+  };
+
+  const handleSetFontFamily = (family: string) => {
+    setEditingFontFamily(family);
+    if (editingTextId) {
+      setElements((prev) =>
+        prev.map((el) => (el.id === editingTextId ? { ...el, fontFamily: family } : el))
+      );
+    }
+  };
+
+  const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    let val = e.target.value;
+
+    // Markdown typing shorthands
+    if (val.startsWith('# ')) {
+      handleApplyHeading(1);
+      val = val.substring(2);
+    } else if (val.startsWith('## ')) {
+      handleApplyHeading(2);
+      val = val.substring(3);
+    } else if (val.startsWith('### ')) {
+      handleApplyHeading(3);
+      val = val.substring(4);
+    } else if (val.startsWith('- ') || val.startsWith('* ')) {
+      val = '• ' + val.substring(2);
+    } else if (val.startsWith('[] ') || val.startsWith('[ ] ')) {
+      val = '[ ] ' + val.replace(/^\[\s?\]\s?/, '');
+    }
+
+    setEditingTextValue(val);
+    if (editingTextId) {
+      setElements((prev) =>
+        prev.map((el) => (el.id === editingTextId ? { ...el, text: val } : el))
+      );
+    }
+  };
+
+  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+      e.preventDefault();
+      handleTextEditSubmit();
+      return;
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+      const textarea = e.currentTarget;
+      const val = textarea.value;
+      const cursor = textarea.selectionStart;
+      const beforeCursor = val.substring(0, cursor);
+      const afterCursor = val.substring(cursor);
+      const currentLine = beforeCursor.split('\n').pop() || '';
+
+      // Auto-continue bullet list
+      if (/^[•\-\*]\s/.test(currentLine)) {
+        e.preventDefault();
+        if (currentLine.trim() === '•' || currentLine.trim() === '-' || currentLine.trim() === '*') {
+          const lines = beforeCursor.split('\n');
+          lines[lines.length - 1] = '';
+          const newVal = lines.join('\n') + afterCursor;
+          setEditingTextValue(newVal);
+          setTimeout(() => {
+            if (textareaRef.current) {
+              textareaRef.current.selectionStart = textareaRef.current.selectionEnd = cursor - currentLine.length;
+            }
+          }, 0);
+        } else {
+          const insert = '\n• ';
+          const newVal = beforeCursor + insert + afterCursor;
+          setEditingTextValue(newVal);
+          setTimeout(() => {
+            if (textareaRef.current) {
+              textareaRef.current.selectionStart = textareaRef.current.selectionEnd = cursor + insert.length;
+            }
+          }, 0);
+        }
+        return;
+      }
+
+      // Auto-continue numbered list
+      const numMatch = currentLine.match(/^(\d+)\.\s/);
+      if (numMatch) {
+        e.preventDefault();
+        const currentNum = parseInt(numMatch[1], 10);
+        if (currentLine.trim() === `${currentNum}.`) {
+          const lines = beforeCursor.split('\n');
+          lines[lines.length - 1] = '';
+          const newVal = lines.join('\n') + afterCursor;
+          setEditingTextValue(newVal);
+          setTimeout(() => {
+            if (textareaRef.current) {
+              textareaRef.current.selectionStart = textareaRef.current.selectionEnd = cursor - currentLine.length;
+            }
+          }, 0);
+        } else {
+          const nextNum = currentNum + 1;
+          const insert = `\n${nextNum}. `;
+          const newVal = beforeCursor + insert + afterCursor;
+          setEditingTextValue(newVal);
+          setTimeout(() => {
+            if (textareaRef.current) {
+              textareaRef.current.selectionStart = textareaRef.current.selectionEnd = cursor + insert.length;
+            }
+          }, 0);
+        }
+        return;
+      }
+
+      // Auto-continue checklist
+      if (/^\[([ xX]?)\]\s/.test(currentLine)) {
+        e.preventDefault();
+        if (/^\[([ xX]?)\]\s?$/.test(currentLine.trim())) {
+          const lines = beforeCursor.split('\n');
+          lines[lines.length - 1] = '';
+          const newVal = lines.join('\n') + afterCursor;
+          setEditingTextValue(newVal);
+          setTimeout(() => {
+            if (textareaRef.current) {
+              textareaRef.current.selectionStart = textareaRef.current.selectionEnd = cursor - currentLine.length;
+            }
+          }, 0);
+        } else {
+          const insert = '\n[ ] ';
+          const newVal = beforeCursor + insert + afterCursor;
+          setEditingTextValue(newVal);
+          setTimeout(() => {
+            if (textareaRef.current) {
+              textareaRef.current.selectionStart = textareaRef.current.selectionEnd = cursor + insert.length;
+            }
+          }, 0);
+        }
+        return;
+      }
+    }
+  };
+
+  const handleTextEditSubmit = () => {
+    if (editingTextId) {
+      if (editingTextValue.trim()) {
+        setElements((prev) =>
+          prev.map((el) =>
+            el.id === editingTextId
+              ? {
+                  ...el,
+                  text: editingTextValue,
+                  fontSize: editingFontSize,
+                  fontStyle: editingFontStyle,
+                  align: editingAlign,
+                  fontFamily: editingFontFamily,
+                }
+              : el
+          )
+        );
+        if (onCommitHistory) onCommitHistory();
+      } else {
+        setElements((prev) => prev.filter((el) => el.id !== editingTextId));
+        setSelectedIds([]);
+        if (onCommitHistory) onCommitHistory();
+      }
     }
     setEditingTextId(null);
     setEditingTextPos(null);
@@ -435,7 +1062,7 @@ export const KonvaCanvas = ({
       >
         <Layer>
           {elements.map((el) => {
-            const isSelected = el.id === selectedId;
+            const isSelected = selectedIds.includes(el.id);
 
             if (el.type === 'rect') {
               return (
@@ -455,34 +1082,12 @@ export const KonvaCanvas = ({
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
                   draggable={activeTool === 'select'}
-                  onClick={() => setSelectedId(el.id)}
-                  onTap={() => setSelectedId(el.id)}
-                  onDragEnd={(e) => {
-                    setElements((prev) =>
-                      prev.map((item) =>
-                        item.id === el.id ? { ...item, x: e.target.x(), y: e.target.y() } : item
-                      )
-                    );
-                    if (onCommitHistory) onCommitHistory();
-                  }}
-                  onTransformEnd={(e) => {
-                    const node = e.target;
-                    setElements((prev) =>
-                      prev.map((item) =>
-                        item.id === el.id
-                          ? {
-                              ...item,
-                              x: node.x(),
-                              y: node.y(),
-                              rotation: node.rotation(),
-                              scaleX: node.scaleX(),
-                              scaleY: node.scaleY(),
-                            }
-                          : item
-                      )
-                    );
-                    if (onCommitHistory) onCommitHistory();
-                  }}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
                 />
               );
             }
@@ -505,22 +1110,12 @@ export const KonvaCanvas = ({
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
                   draggable={activeTool === 'select'}
-                  onClick={() => setSelectedId(el.id)}
-                  onTap={() => setSelectedId(el.id)}
-                  onDragEnd={(e) => {
-                    setElements((prev) =>
-                      prev.map((item) =>
-                        item.id === el.id
-                          ? {
-                              ...item,
-                              x: e.target.x() - (item.width || 0) / 2,
-                              y: e.target.y() - (item.height || 0) / 2,
-                            }
-                          : item
-                      )
-                    );
-                    if (onCommitHistory) onCommitHistory();
-                  }}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
                 />
               );
             }
@@ -542,16 +1137,68 @@ export const KonvaCanvas = ({
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
                   draggable={activeTool === 'select'}
-                  onClick={() => setSelectedId(el.id)}
-                  onTap={() => setSelectedId(el.id)}
-                  onDragEnd={(e) => {
-                    setElements((prev) =>
-                      prev.map((item) =>
-                        item.id === el.id ? { ...item, x: e.target.x(), y: e.target.y() } : item
-                      )
-                    );
-                    if (onCommitHistory) onCommitHistory();
-                  }}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                />
+              );
+            }
+
+            if (el.type === 'triangle') {
+              return (
+                <Line
+                  key={el.id}
+                  id={el.id}
+                  x={el.x}
+                  y={el.y}
+                  points={el.points || [0, 0]}
+                  closed
+                  stroke={el.stroke}
+                  fill={el.fill}
+                  strokeWidth={el.strokeWidth}
+                  opacity={el.opacity}
+                  rotation={el.rotation || 0}
+                  scaleX={el.scaleX || 1}
+                  scaleY={el.scaleY || 1}
+                  draggable={activeTool === 'select'}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                />
+              );
+            }
+
+            if (el.type === 'star') {
+              const radius = Math.max(Math.abs((el.width || 20) / 2), 10);
+              return (
+                <Star
+                  key={el.id}
+                  id={el.id}
+                  x={el.x + (el.width || 0) / 2}
+                  y={el.y + (el.height || 0) / 2}
+                  numPoints={5}
+                  innerRadius={radius * 0.45}
+                  outerRadius={radius}
+                  stroke={el.stroke}
+                  fill={el.fill}
+                  strokeWidth={el.strokeWidth}
+                  opacity={el.opacity}
+                  rotation={el.rotation || 0}
+                  scaleX={el.scaleX || 1}
+                  scaleY={el.scaleY || 1}
+                  draggable={activeTool === 'select'}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
                 />
               );
             }
@@ -561,6 +1208,8 @@ export const KonvaCanvas = ({
                 <Arrow
                   key={el.id}
                   id={el.id}
+                  x={el.x}
+                  y={el.y}
                   points={el.points || [0, 0, 0, 0]}
                   pointerLength={10}
                   pointerWidth={10}
@@ -568,61 +1217,105 @@ export const KonvaCanvas = ({
                   fill={el.stroke}
                   strokeWidth={el.strokeWidth}
                   opacity={el.opacity}
+                  rotation={el.rotation || 0}
+                  scaleX={el.scaleX || 1}
+                  scaleY={el.scaleY || 1}
                   draggable={activeTool === 'select'}
-                  onClick={() => setSelectedId(el.id)}
-                  onTap={() => setSelectedId(el.id)}
-                  onDragEnd={(e) => {
-                    const dx = e.target.x();
-                    const dy = e.target.y();
-                    setElements((prev) =>
-                      prev.map((item) =>
-                        item.id === el.id && item.points
-                          ? {
-                              ...item,
-                              points: item.points.map((val, idx) => (idx % 2 === 0 ? val + dx : val + dy)),
-                            }
-                          : item
-                      )
-                    );
-                    e.target.position({ x: 0, y: 0 });
-                    if (onCommitHistory) onCommitHistory();
-                  }}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
                 />
               );
             }
 
-            if (el.type === 'line' || el.type === 'pencil') {
+            if (el.type === 'line' || el.type === 'pencil' || el.type === 'highlighter') {
               return (
                 <Line
                   key={el.id}
                   id={el.id}
+                  x={el.x}
+                  y={el.y}
                   points={el.points || [0, 0]}
                   stroke={el.stroke}
                   strokeWidth={el.strokeWidth}
-                  lineCap="round"
+                  lineCap={el.type === 'highlighter' ? 'square' : 'round'}
                   lineJoin="round"
-                  tension={el.type === 'pencil' ? 0.5 : 0}
+                  tension={el.type === 'pencil' || el.type === 'highlighter' ? 0.5 : 0}
                   opacity={el.opacity}
+                  rotation={el.rotation || 0}
+                  scaleX={el.scaleX || 1}
+                  scaleY={el.scaleY || 1}
                   draggable={activeTool === 'select'}
-                  onClick={() => setSelectedId(el.id)}
-                  onTap={() => setSelectedId(el.id)}
-                  onDragEnd={(e) => {
-                    const dx = e.target.x();
-                    const dy = e.target.y();
-                    setElements((prev) =>
-                      prev.map((item) =>
-                        item.id === el.id && item.points
-                          ? {
-                              ...item,
-                              points: item.points.map((val, idx) => (idx % 2 === 0 ? val + dx : val + dy)),
-                            }
-                          : item
-                      )
-                    );
-                    e.target.position({ x: 0, y: 0 });
-                    if (onCommitHistory) onCommitHistory();
-                  }}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
                 />
+              );
+            }
+
+            if (el.type === 'sticky') {
+              return (
+                <Group
+                  key={el.id}
+                  id={el.id}
+                  x={el.x}
+                  y={el.y}
+                  rotation={el.rotation || 0}
+                  scaleX={el.scaleX || 1}
+                  scaleY={el.scaleY || 1}
+                  draggable={activeTool === 'select'}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
+                  onDblClick={() => {
+                    setEditingTextId(el.id);
+                    setEditingTextValue(el.text || '');
+                    setEditingFontSize(el.fontSize || 15);
+                    setEditingFontStyle(el.fontStyle || 'normal');
+                    setEditingAlign(el.align || 'left');
+                    setEditingFontFamily(el.fontFamily || 'sans-serif');
+                    setEditingTextPos({
+                      x: el.x * viewport.scale + viewport.x + 10,
+                      y: el.y * viewport.scale + viewport.y + 10,
+                    });
+                  }}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                >
+                  <Rect
+                    width={el.width || 140}
+                    height={el.height || 140}
+                    fill={el.fill || '#fef08a'}
+                    stroke={el.stroke || '#ca8a04'}
+                    strokeWidth={1}
+                    cornerRadius={6}
+                    shadowColor="rgba(0,0,0,0.08)"
+                    shadowBlur={8}
+                    shadowOffset={{ x: 0, y: 3 }}
+                    opacity={el.opacity || 0.95}
+                  />
+                  <KonvaText
+                    text={el.text || ''}
+                    width={(el.width || 140) - 20}
+                    height={(el.height || 140) - 20}
+                    x={10}
+                    y={10}
+                    fontSize={el.fontSize || 15}
+                    fontFamily={el.fontFamily || 'sans-serif'}
+                    fontStyle={el.fontStyle || 'normal'}
+                    align={el.align || 'left'}
+                    lineHeight={el.lineHeight || 1.35}
+                    fill="#1e293b"
+                    wrap="word"
+                  />
+                </Group>
               );
             }
 
@@ -636,27 +1329,33 @@ export const KonvaCanvas = ({
                   text={el.text || ''}
                   fontSize={el.fontSize || 20}
                   fontFamily={el.fontFamily || 'sans-serif'}
+                  fontStyle={el.fontStyle || 'normal'}
+                  align={el.align || 'left'}
+                  lineHeight={el.lineHeight || 1.35}
                   fill={el.fill || el.stroke}
                   opacity={el.opacity}
+                  rotation={el.rotation || 0}
+                  scaleX={el.scaleX || 1}
+                  scaleY={el.scaleY || 1}
                   draggable={activeTool === 'select'}
-                  onClick={() => setSelectedId(el.id)}
-                  onTap={() => setSelectedId(el.id)}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
                   onDblClick={() => {
                     setEditingTextId(el.id);
                     setEditingTextValue(el.text || '');
+                    setEditingFontSize(el.fontSize || 20);
+                    setEditingFontStyle(el.fontStyle || 'normal');
+                    setEditingAlign(el.align || 'left');
+                    setEditingFontFamily(el.fontFamily || 'sans-serif');
                     setEditingTextPos({
                       x: el.x * viewport.scale + viewport.x,
                       y: el.y * viewport.scale + viewport.y,
                     });
                   }}
-                  onDragEnd={(e) => {
-                    setElements((prev) =>
-                      prev.map((item) =>
-                        item.id === el.id ? { ...item, x: e.target.x(), y: e.target.y() } : item
-                      )
-                    );
-                    if (onCommitHistory) onCommitHistory();
-                  }}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
                 />
               );
             }
@@ -667,7 +1366,10 @@ export const KonvaCanvas = ({
                   key={el.id}
                   element={el}
                   isSelected={isSelected}
-                  onSelect={() => setSelectedId(el.id)}
+                  onSelect={(e: any) => handleSelectElement(el.id, e.evt?.shiftKey)}
+                  onDragStart={(e: any) => handleShapeDragStart(e, el)}
+                  onDragMove={(e: any) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e: any) => handleShapeDragEnd(e, el)}
                   onChange={(newAttrs: any) => {
                     setElements((prev) =>
                       prev.map((item) => (item.id === el.id ? { ...item, ...newAttrs } : item))
@@ -680,6 +1382,21 @@ export const KonvaCanvas = ({
 
             return null;
           })}
+
+          {/* Marquee Selection Drag Box */}
+          {selectionBox && (
+            <Rect
+              x={Math.min(selectionBox.startX, selectionBox.currentX)}
+              y={Math.min(selectionBox.startY, selectionBox.currentY)}
+              width={Math.abs(selectionBox.currentX - selectionBox.startX)}
+              height={Math.abs(selectionBox.currentY - selectionBox.startY)}
+              fill="rgba(194, 65, 12, 0.08)"
+              stroke="#c2410c"
+              strokeWidth={1 / viewport.scale}
+              dash={[4 / viewport.scale, 4 / viewport.scale]}
+              listening={false}
+            />
+          )}
 
           {/* Transformer for Selection tool */}
           <Transformer
@@ -697,31 +1414,82 @@ export const KonvaCanvas = ({
               }
               return newBox;
             }}
+            onTransformEnd={() => {
+              const nodes = transformerRef.current?.nodes() || [];
+              if (nodes.length === 0) return;
+              setElements((prev) =>
+                prev.map((item) => {
+                  const node = nodes.find((n: any) => n.id() === item.id);
+                  if (!node) return item;
+                  const origin = getShapeOrigin(node, item);
+                  return {
+                    ...item,
+                    x: origin.x,
+                    y: origin.y,
+                    rotation: node.rotation(),
+                    scaleX: node.scaleX(),
+                    scaleY: node.scaleY(),
+                  };
+                })
+              );
+              if (onCommitHistory) onCommitHistory();
+            }}
           />
         </Layer>
       </Stage>
 
-      {/* Inline Text Editor Overlay */}
+      {/* Inline Text Editor Overlay with Floating Rich Options */}
       {editingTextId && editingTextPos && (
-        <textarea
-          value={editingTextValue}
-          onChange={(e) => setEditingTextValue(e.target.value)}
-          onBlur={handleTextEditSubmit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              handleTextEditSubmit();
-            }
-          }}
-          autoFocus
-          className="absolute z-30 p-1.5 font-sans text-xl bg-[var(--color-card)] border border-[var(--color-accent)] rounded-lg outline-none ring-2 ring-[var(--color-focus)]/30 resize-none shadow-popover text-[var(--color-ink)]"
+        <div
+          className="absolute z-50 flex flex-col gap-2 pointer-events-auto"
           style={{
-            left: `${editingTextPos.x}px`,
-            top: `${editingTextPos.y}px`,
-            minWidth: '160px',
-            minHeight: '44px',
+            left: `${Math.max(16, editingTextPos.x)}px`,
+            top: `${editingTextPos.y > 90 ? editingTextPos.y - 54 : editingTextPos.y + 70}px`,
           }}
-        />
+        >
+          {/* Floating Rich Formatting Toolbar */}
+          <TextFormattingBar
+            fontSize={editingFontSize}
+            setFontSize={(size) => {
+              setEditingFontSize(size);
+              if (editingTextId) {
+                setElements((prev) =>
+                  prev.map((el) => (el.id === editingTextId ? { ...el, fontSize: size } : el))
+                );
+              }
+            }}
+            fontStyle={editingFontStyle}
+            setFontStyle={handleSetFontStyle}
+            align={editingAlign}
+            setAlign={handleSetAlign}
+            fontFamily={editingFontFamily}
+            setFontFamily={handleSetFontFamily}
+            onApplyList={handleApplyList}
+            onApplyHeading={handleApplyHeading}
+            onClose={handleTextEditSubmit}
+          />
+
+          {/* Inline Textarea Input */}
+          <textarea
+            ref={textareaRef}
+            value={editingTextValue}
+            onChange={handleTextareaChange}
+            onBlur={handleTextEditSubmit}
+            onKeyDown={handleTextareaKeyDown}
+            autoFocus
+            className="p-2.5 bg-[var(--color-card)] border-2 border-[var(--color-accent)] rounded-xl outline-none ring-4 ring-[var(--color-focus)]/20 resize shadow-popover text-[var(--color-ink)]"
+            style={{
+              fontSize: `${Math.max(13, editingFontSize * viewport.scale)}px`,
+              fontFamily: editingFontFamily,
+              fontWeight: editingFontStyle.includes('bold') ? 700 : 400,
+              fontStyle: editingFontStyle.includes('italic') ? 'italic' : 'normal',
+              textAlign: editingAlign,
+              lineHeight: 1.35,
+              minWidth: '240px',
+              minHeight: '70px',
+            }}
+          />
+        </div>
       )}
     </div>
   );

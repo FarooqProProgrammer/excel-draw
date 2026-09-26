@@ -4,16 +4,33 @@ export type ToolType =
   | 'rect' 
   | 'circle' 
   | 'diamond' 
+  | 'triangle'
+  | 'star'
   | 'arrow' 
   | 'line' 
   | 'pencil' 
+  | 'highlighter'
+  | 'sticky'
   | 'text' 
   | 'image' 
   | 'eraser';
 
 export interface CanvasElement {
   id: string;
-  type: 'rect' | 'circle' | 'diamond' | 'arrow' | 'line' | 'pencil' | 'text' | 'image';
+  groupId?: string;
+  type: 
+    | 'rect' 
+    | 'circle' 
+    | 'diamond' 
+    | 'triangle' 
+    | 'star' 
+    | 'arrow' 
+    | 'line' 
+    | 'pencil' 
+    | 'highlighter' 
+    | 'sticky' 
+    | 'text' 
+    | 'image';
   x: number;
   y: number;
   width?: number;
@@ -27,6 +44,9 @@ export interface CanvasElement {
   text?: string;
   fontSize?: number;
   fontFamily?: string;
+  fontStyle?: string;
+  align?: 'left' | 'center' | 'right';
+  lineHeight?: number;
   src?: string;
   rotation?: number;
   scaleX?: number;
