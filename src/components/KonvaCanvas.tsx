@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { 
   Stage, 
   Layer, 
@@ -14,6 +14,152 @@ import {
 } from 'react-konva';
 import { TextFormattingBar } from './TextFormattingBar';
 import type { CanvasElement, ToolType, CanvasViewport } from '../types/canvas';
+
+// Shape Connector Dot Point Definition
+export interface ConnectorPoint {
+  id: string;
+  shapeId: string;
+  x: number;
+  y: number;
+  direction: 'top' | 'right' | 'bottom' | 'left';
+}
+
+// Get canonical local coordinates for the 4 cardinal connection points of each shape type
+export const getShapeLocalPoints = (el: CanvasElement): { lx: number; ly: number; dir: 'top' | 'right' | 'bottom' | 'left' }[] => {
+  const w = el.width || (el.type === 'sticky' ? 140 : 100);
+  const h = el.height || (el.type === 'sticky' ? 140 : 100);
+
+  if (el.type === 'rect' || el.type === 'sticky') {
+    return [
+      { lx: w / 2, ly: 0, dir: 'top' },
+      { lx: w, ly: h / 2, dir: 'right' },
+      { lx: w / 2, ly: h, dir: 'bottom' },
+      { lx: 0, ly: h / 2, dir: 'left' },
+    ];
+  }
+
+  if (el.type === 'circle') {
+    const radiusX = Math.abs(w / 2);
+    const radiusY = Math.abs(h / 2);
+    const r = Math.max(radiusX, radiusY);
+    // In Konva Circle, center is at local (0, 0)
+    return [
+      { lx: 0, ly: -r, dir: 'top' },
+      { lx: r, ly: 0, dir: 'right' },
+      { lx: 0, ly: r, dir: 'bottom' },
+      { lx: -r, ly: 0, dir: 'left' },
+    ];
+  }
+
+  if (el.type === 'diamond') {
+    return [
+      { lx: w / 2, ly: 0, dir: 'top' },
+      { lx: w, ly: h / 2, dir: 'right' },
+      { lx: w / 2, ly: h, dir: 'bottom' },
+      { lx: 0, ly: h / 2, dir: 'left' },
+    ];
+  }
+
+  if (el.type === 'triangle') {
+    return [
+      { lx: w / 2, ly: 0, dir: 'top' },
+      { lx: w, ly: h, dir: 'right' },
+      { lx: w / 2, ly: h, dir: 'bottom' },
+      { lx: 0, ly: h, dir: 'left' },
+    ];
+  }
+
+  if (el.type === 'star') {
+    const r = Math.max(Math.abs(w / 2), 10);
+    // In Konva Star, center is at local (0, 0)
+    return [
+      { lx: 0, ly: -r, dir: 'top' },
+      { lx: r, ly: 0, dir: 'right' },
+      { lx: 0, ly: r, dir: 'bottom' },
+      { lx: -r, ly: 0, dir: 'left' },
+    ];
+  }
+
+  return [];
+};
+
+// Compute the 4 cardinal connection dots with exact Konva transform matrix precision
+export const getShapeConnectors = (el: CanvasElement, stage?: any): ConnectorPoint[] => {
+  const localPoints = getShapeLocalPoints(el);
+  if (localPoints.length === 0) return [];
+
+  // 1. If mounted in Konva Stage, query the node's live transform matrix directly
+  if (stage) {
+    const node = stage.findOne('#' + el.id);
+    if (node) {
+      const tr = node.getTransform();
+      return localPoints.map((p) => {
+        const pt = tr.point({ x: p.lx, y: p.ly });
+        return {
+          id: `${el.id}-${p.dir}`,
+          shapeId: el.id,
+          x: pt.x,
+          y: pt.y,
+          direction: p.dir,
+        };
+      });
+    }
+  }
+
+  // 2. Exact mathematical transform fallback
+  const scaleX = el.scaleX ?? 1;
+  const scaleY = el.scaleY ?? 1;
+  const rotation = el.rotation || 0;
+  const rad = (rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+
+  const isCenterOrigin = el.type === 'circle' || el.type === 'star';
+  const nodeX = isCenterOrigin ? el.x + (el.width || 0) / 2 : el.x;
+  const nodeY = isCenterOrigin ? el.y + (el.height || 0) / 2 : el.y;
+
+  return localPoints.map((p) => {
+    const sx = p.lx * scaleX;
+    const sy = p.ly * scaleY;
+    const rx = sx * cos - sy * sin;
+    const ry = sx * sin + sy * cos;
+    return {
+      id: `${el.id}-${p.dir}`,
+      shapeId: el.id,
+      x: nodeX + rx,
+      y: nodeY + ry,
+      direction: p.dir,
+    };
+  });
+};
+
+// Find the closest connector point within magnetic threshold
+export const findNearestConnector = (
+  pt: { x: number; y: number },
+  elements: CanvasElement[],
+  excludeShapeId?: string,
+  threshold = 28,
+  stage?: any
+): ConnectorPoint | null => {
+  let closest: ConnectorPoint | null = null;
+  let minDist = threshold;
+
+  for (const el of elements) {
+    if (excludeShapeId && el.id === excludeShapeId) continue;
+    if (!['rect', 'circle', 'diamond', 'triangle', 'star', 'sticky'].includes(el.type)) continue;
+
+    const connectors = getShapeConnectors(el, stage);
+    for (const c of connectors) {
+      const dist = Math.hypot(pt.x - c.x, pt.y - c.y);
+      if (dist < minDist) {
+        minDist = dist;
+        closest = c;
+      }
+    }
+  }
+
+  return closest;
+};
 
 interface KonvaCanvasProps {
   elements: CanvasElement[];
@@ -146,6 +292,35 @@ export const KonvaCanvas = ({
 
   const transformerRef = useRef<any>(null);
   const dragStartMapRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+
+  // Shape connection dots state
+  const [hoveredShapeId, setHoveredShapeId] = useState<string | null>(null);
+  const [hoveredConnectorId, setHoveredConnectorId] = useState<string | null>(null);
+  const [snapTargetPoint, setSnapTargetPoint] = useState<ConnectorPoint | null>(null);
+  const [isDraggingConnector, setIsDraggingConnector] = useState(false);
+  const connectorDragRef = useRef<{ sourceShapeId: string; connector: ConnectorPoint } | null>(null);
+  const drawingStartShapeIdRef = useRef<string | null>(null);
+
+  const [transformTick, setTransformTick] = useState(0);
+
+  // Compute visible connector points
+  const visibleConnectorPoints = useMemo(() => {
+    const result: ConnectorPoint[] = [];
+    const relevantTypes = ['rect', 'circle', 'diamond', 'triangle', 'star', 'sticky'];
+    const showAll = activeTool === 'arrow' || activeTool === 'line' || isDraggingConnector;
+    const stage = stageRef.current;
+
+    for (const el of elements) {
+      if (!relevantTypes.includes(el.type)) continue;
+      const isSelected = selectedIds.includes(el.id);
+      const isHovered = hoveredShapeId === el.id;
+
+      if (showAll || isSelected || isHovered) {
+        result.push(...getShapeConnectors(el, stage));
+      }
+    }
+    return result;
+  }, [elements, selectedIds, hoveredShapeId, activeTool, isDraggingConnector, transformTick]);
 
   // Automatically normalize any legacy elements once on load
   useEffect(() => {
@@ -298,6 +473,7 @@ export const KonvaCanvas = ({
       });
     });
 
+    setTransformTick((t) => t + 1);
     transformerRef.current?.update();
   };
 
@@ -353,6 +529,28 @@ export const KonvaCanvas = ({
       )
     );
     if (onCommitHistory) onCommitHistory();
+  };
+
+  // Start dragging an arrow from a shape connector dot
+  const handleConnectorMouseDown = (cp: ConnectorPoint) => {
+    setIsDrawing(false);
+    setIsDraggingConnector(true);
+    connectorDragRef.current = { sourceShapeId: cp.shapeId, connector: cp };
+
+    const newId = 'arrow_' + Date.now();
+    const newArrow: CanvasElement = {
+      id: newId,
+      type: 'arrow',
+      x: cp.x,
+      y: cp.y,
+      points: [0, 0, 0, 0],
+      stroke: strokeColor || '#1e293b',
+      fill: strokeColor || '#1e293b',
+      strokeWidth: Math.max(2, strokeWidth),
+      opacity: 1,
+    };
+    setElements((prev) => [...prev, newArrow]);
+    setSelectedIds([newId]);
   };
 
   // Mouse Down / Touch Start
@@ -539,27 +737,20 @@ export const KonvaCanvas = ({
         strokeWidth,
         opacity,
       };
-    } else if (activeTool === 'arrow') {
+    } else if (activeTool === 'arrow' || activeTool === 'line') {
+      const startSnap = findNearestConnector(pt, elements, undefined, 26, stageRef.current);
+      const startX = startSnap ? startSnap.x : pt.x;
+      const startY = startSnap ? startSnap.y : pt.y;
+      drawingStartShapeIdRef.current = startSnap ? startSnap.shapeId : null;
+
       newEl = {
         id: newId,
-        type: 'arrow',
-        x: pt.x,
-        y: pt.y,
+        type: activeTool,
+        x: startX,
+        y: startY,
         points: [0, 0, 0, 0],
         stroke: strokeColor,
-        fill: strokeColor,
-        strokeWidth,
-        opacity,
-      };
-    } else if (activeTool === 'line') {
-      newEl = {
-        id: newId,
-        type: 'line',
-        x: pt.x,
-        y: pt.y,
-        points: [0, 0, 0, 0],
-        stroke: strokeColor,
-        fill: fillColor,
+        fill: activeTool === 'arrow' ? strokeColor : fillColor,
         strokeWidth,
         opacity,
       };
@@ -600,6 +791,24 @@ export const KonvaCanvas = ({
     if (!stage) return;
 
     const pt = getCanvasPoint(stage);
+
+    // Connector drag mode (dragging an arrow starting from a shape dot connector)
+    if (isDraggingConnector && connectorDragRef.current) {
+      const snapTarget = findNearestConnector(pt, elements, connectorDragRef.current.sourceShapeId, 26, stageRef.current);
+      setSnapTargetPoint(snapTarget);
+      const targetX = snapTarget ? snapTarget.x : pt.x;
+      const targetY = snapTarget ? snapTarget.y : pt.y;
+
+      setElements((prev) => {
+        if (prev.length === 0) return prev;
+        const last = { ...prev[prev.length - 1] };
+        if (last.type === 'arrow' || last.type === 'line') {
+          last.points = [0, 0, targetX - last.x, targetY - last.y];
+        }
+        return [...prev.slice(0, -1), last];
+      });
+      return;
+    }
 
     // Marquee selection drag
     if (selectionBox) {
@@ -646,7 +855,11 @@ export const KonvaCanvas = ({
           0, h / 2
         ];
       } else if (last.type === 'arrow' || last.type === 'line') {
-        last.points = [0, 0, pt.x - last.x, pt.y - last.y];
+        const snapTarget = findNearestConnector(pt, elements, drawingStartShapeIdRef.current || undefined, 26, stageRef.current);
+        setSnapTargetPoint(snapTarget);
+        const targetX = snapTarget ? snapTarget.x : pt.x;
+        const targetY = snapTarget ? snapTarget.y : pt.y;
+        last.points = [0, 0, targetX - last.x, targetY - last.y];
       } else if (last.type === 'pencil' || last.type === 'highlighter') {
         if (last.points) {
           last.points = [...last.points, pt.x - last.x, pt.y - last.y];
@@ -659,6 +872,32 @@ export const KonvaCanvas = ({
 
   // Mouse Up / Touch End
   const handleMouseUp = (e: any) => {
+    // Finish connector drag
+    if (isDraggingConnector) {
+      setIsDraggingConnector(false);
+      connectorDragRef.current = null;
+      setSnapTargetPoint(null);
+      setHoveredConnectorId(null);
+
+      // If arrow was barely dragged, discard it
+      setElements((prev) => {
+        if (prev.length === 0) return prev;
+        const last = prev[prev.length - 1];
+        if (last.type === 'arrow' && last.points) {
+          const dx = last.points[2] || 0;
+          const dy = last.points[3] || 0;
+          if (Math.hypot(dx, dy) < 8) {
+            return prev.slice(0, -1);
+          }
+        }
+        return prev;
+      });
+
+      setActiveTool('select');
+      if (onCommitHistory) onCommitHistory();
+      return;
+    }
+
     // Process Marquee selection box on mouse up
     if (selectionBox) {
       const minX = Math.min(selectionBox.startX, selectionBox.currentX);
@@ -715,6 +954,8 @@ export const KonvaCanvas = ({
 
     if (isDrawing) {
       setIsDrawing(false);
+      setSnapTargetPoint(null);
+      drawingStartShapeIdRef.current = null;
       // Auto-switch back to select tool after creating shape
       if (activeTool !== 'pencil' && activeTool !== 'highlighter' && activeTool !== 'eraser') {
         setActiveTool('select');
@@ -1088,6 +1329,8 @@ export const KonvaCanvas = ({
                   onDragMove={(e) => handleShapeDragMove(e, el)}
                   onDragEnd={(e) => handleShapeDragEnd(e, el)}
                   onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                  onMouseEnter={() => setHoveredShapeId(el.id)}
+                  onMouseLeave={() => setHoveredShapeId((prev) => (prev === el.id ? null : prev))}
                 />
               );
             }
@@ -1116,6 +1359,8 @@ export const KonvaCanvas = ({
                   onDragMove={(e) => handleShapeDragMove(e, el)}
                   onDragEnd={(e) => handleShapeDragEnd(e, el)}
                   onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                  onMouseEnter={() => setHoveredShapeId(el.id)}
+                  onMouseLeave={() => setHoveredShapeId((prev) => (prev === el.id ? null : prev))}
                 />
               );
             }
@@ -1143,6 +1388,8 @@ export const KonvaCanvas = ({
                   onDragMove={(e) => handleShapeDragMove(e, el)}
                   onDragEnd={(e) => handleShapeDragEnd(e, el)}
                   onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                  onMouseEnter={() => setHoveredShapeId(el.id)}
+                  onMouseLeave={() => setHoveredShapeId((prev) => (prev === el.id ? null : prev))}
                 />
               );
             }
@@ -1170,6 +1417,8 @@ export const KonvaCanvas = ({
                   onDragMove={(e) => handleShapeDragMove(e, el)}
                   onDragEnd={(e) => handleShapeDragEnd(e, el)}
                   onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                  onMouseEnter={() => setHoveredShapeId(el.id)}
+                  onMouseLeave={() => setHoveredShapeId((prev) => (prev === el.id ? null : prev))}
                 />
               );
             }
@@ -1199,6 +1448,8 @@ export const KonvaCanvas = ({
                   onDragMove={(e) => handleShapeDragMove(e, el)}
                   onDragEnd={(e) => handleShapeDragEnd(e, el)}
                   onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                  onMouseEnter={() => setHoveredShapeId(el.id)}
+                  onMouseLeave={() => setHoveredShapeId((prev) => (prev === el.id ? null : prev))}
                 />
               );
             }
@@ -1288,6 +1539,8 @@ export const KonvaCanvas = ({
                   onDragMove={(e) => handleShapeDragMove(e, el)}
                   onDragEnd={(e) => handleShapeDragEnd(e, el)}
                   onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                  onMouseEnter={() => setHoveredShapeId(el.id)}
+                  onMouseLeave={() => setHoveredShapeId((prev) => (prev === el.id ? null : prev))}
                 >
                   <Rect
                     width={el.width || 140}
@@ -1383,6 +1636,61 @@ export const KonvaCanvas = ({
             return null;
           })}
 
+          {/* Shape Connection Anchor Dots */}
+          {visibleConnectorPoints.map((cp) => {
+            const isHovered = hoveredConnectorId === cp.id;
+            const isSnapped = snapTargetPoint?.id === cp.id;
+            const isActive = isHovered || isSnapped;
+
+            return (
+              <Group key={cp.id}>
+                {/* Magnetic Snap Target Ring */}
+                {isSnapped && (
+                  <Circle
+                    x={cp.x}
+                    y={cp.y}
+                    radius={16 / viewport.scale}
+                    stroke="#ea580c"
+                    strokeWidth={2 / viewport.scale}
+                    dash={[4 / viewport.scale, 3 / viewport.scale]}
+                    opacity={0.85}
+                    listening={false}
+                  />
+                )}
+                {/* Connector Dot Handle */}
+                <Circle
+                  x={cp.x}
+                  y={cp.y}
+                  radius={(isActive ? 7 : 5) / viewport.scale}
+                  fill={isActive ? '#ea580c' : '#f97316'}
+                  stroke="#ffffff"
+                  strokeWidth={2 / viewport.scale}
+                  shadowColor="rgba(0,0,0,0.35)"
+                  shadowBlur={4 / viewport.scale}
+                  shadowOffset={{ x: 0, y: 1 / viewport.scale }}
+                  onMouseEnter={(e) => {
+                    setHoveredConnectorId(cp.id);
+                    const container = e.target.getStage()?.container();
+                    if (container) container.style.cursor = 'crosshair';
+                  }}
+                  onMouseLeave={(e) => {
+                    setHoveredConnectorId(null);
+                    const container = e.target.getStage()?.container();
+                    if (container) container.style.cursor = 'default';
+                  }}
+                  onMouseDown={(e) => {
+                    e.cancelBubble = true;
+                    handleConnectorMouseDown(cp);
+                  }}
+                  onTouchStart={(e) => {
+                    e.cancelBubble = true;
+                    handleConnectorMouseDown(cp);
+                  }}
+                />
+              </Group>
+            );
+          })}
+
           {/* Marquee Selection Drag Box */}
           {selectionBox && (
             <Rect
@@ -1413,6 +1721,9 @@ export const KonvaCanvas = ({
                 return oldBox;
               }
               return newBox;
+            }}
+            onTransform={() => {
+              setTransformTick((t) => t + 1);
             }}
             onTransformEnd={() => {
               const nodes = transformerRef.current?.nodes() || [];
