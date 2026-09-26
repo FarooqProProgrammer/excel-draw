@@ -1,3 +1,7 @@
+/* Hallmark · component: export-modal · genre: modern-minimal · theme: Coral-Soft
+ * states: default · hover · focus · active · disabled · loading · success
+ * contrast: pass (48)
+ */
 import React, { useState } from 'react';
 import { 
   X, 
@@ -6,7 +10,8 @@ import {
   Check, 
   Image as ImageIcon, 
   CloudUpload,
-  FileJson
+  FileJson,
+  Loader2
 } from 'lucide-react';
 import { saveDrawingToGoogleDrive } from '../services/googleDriveService';
 import type { ExcalidrawFileData } from '../types/drawing';
@@ -27,7 +32,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [exportScale, setExportScale] = useState<number>(2);
   const [copied, setCopied] = useState<boolean>(false);
   const [savingToDrive, setSavingToDrive] = useState<boolean>(false);
-  const [statusText, setStatusText] = useState<string | null>(null);
+  const [statusText, setStatusText] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   if (!isOpen) return null;
 
@@ -38,12 +43,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     try {
       const dataUrl = stage.toDataURL({ pixelRatio: exportScale });
       const link = document.createElement('a');
-      link.download = `${currentDrawing.title || 'drawing'}.png`;
+      link.download = `${currentDrawing.title || 'sketch'}.png`;
       link.href = dataUrl;
       link.click();
+      setStatusText({ type: 'success', message: 'Downloaded PNG image.' });
     } catch (e) {
       console.error('Export error:', e);
-      setStatusText('Failed to export PNG');
+      setStatusText({ type: 'error', message: 'Failed to generate PNG image.' });
     }
   };
 
@@ -53,12 +59,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       const blob = new Blob([dataStr], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.download = `${currentDrawing.title || 'drawing'}.json`;
+      link.download = `${currentDrawing.title || 'sketch'}.json`;
       link.href = url;
       link.click();
       URL.revokeObjectURL(url);
+      setStatusText({ type: 'success', message: 'Downloaded canvas JSON file.' });
     } catch (e) {
       console.error('Export JSON error:', e);
+      setStatusText({ type: 'error', message: 'Failed to export JSON file.' });
     }
   };
 
@@ -67,9 +75,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setStatusText(null);
     try {
       await saveDrawingToGoogleDrive(currentDrawing);
-      setStatusText('Successfully saved to Google Drive!');
+      setStatusText({ type: 'success', message: 'Saved to your Google Drive.' });
     } catch (err: any) {
-      setStatusText(err.message || 'Failed to save to Google Drive');
+      setStatusText({ type: 'error', message: err.message || 'Google Drive backup failed.' });
     } finally {
       setSavingToDrive(false);
     }
@@ -83,104 +91,124 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden relative">
+    <div 
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="export-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-ink)]/30 backdrop-blur-xs select-none"
+    >
+      <div className="w-full max-w-md bg-[var(--color-card)] rounded-2xl shadow-popover border border-[var(--color-rule)] overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
-              <Share2 className="w-5 h-5" />
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--color-rule)]">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-[var(--color-paper-2)] text-[var(--color-ink)]">
+              <Share2 className="w-4 h-4" strokeWidth={2} />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">Export Whiteboard</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Download image or save to cloud</p>
+              <h3 id="export-modal-title" className="font-semibold text-[var(--color-ink)] text-sm tracking-tight">
+                Export Whiteboard
+              </h3>
+              <p className="text-[11px] text-[var(--color-muted)]">Download an image or backup to cloud</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition"
+            className="p-1.5 rounded-lg hallmark-btn-subtle"
+            aria-label="Close dialog"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-4">
+        <div className="p-5 space-y-4 text-xs">
           {statusText && (
-            <div className="p-3 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded-xl text-xs font-semibold">
-              {statusText}
+            <div 
+              className={`p-2.5 rounded-xl text-xs font-medium ${
+                statusText.type === 'success' 
+                  ? 'bg-[var(--color-success-bg)] text-[var(--color-success)]' 
+                  : 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]'
+              }`}
+            >
+              {statusText.message}
             </div>
           )}
 
           {/* Scale Setting */}
           <div>
-            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-2">
+            <label className="text-[10px] font-semibold text-[var(--color-muted)] uppercase tracking-wider block mb-2">
               Resolution Scale
             </label>
-            <div className="flex items-center gap-2">
-              {[1, 2, 3].map((scale) => (
+            <div className="flex items-center gap-1.5">
+              {[
+                { scale: 1, label: '1x', sub: 'Standard' },
+                { scale: 2, label: '2x', sub: 'Crisp HD' },
+                { scale: 3, label: '3x', sub: 'Ultra HD' },
+              ].map(({ scale, label, sub }) => (
                 <button
                   key={scale}
                   onClick={() => setExportScale(scale)}
-                  className={`flex-1 py-1.5 rounded-xl font-bold text-xs border transition ${
+                  className={`flex-1 py-1.5 px-2 rounded-xl border text-center transition ${
                     exportScale === scale
-                      ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
-                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                      ? 'bg-[var(--color-accent-subtle)] border-[var(--color-accent)] text-[var(--color-accent)] font-semibold'
+                      : 'border-[var(--color-rule)] text-[var(--color-neutral)] hover:bg-[var(--color-paper-2)]'
                   }`}
                 >
-                  {scale}x ({scale === 1 ? 'Standard' : scale === 2 ? 'High Res' : 'Ultra HD'})
+                  <span className="font-semibold text-xs block">{label}</span>
+                  <span className="text-[10px] opacity-70 block">{sub}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Export Actions */}
-          <div className="grid grid-cols-2 gap-3 pt-2">
+          {/* Download Options */}
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
             <button
               onClick={handleExportPNG}
-              className="flex items-center gap-3 p-3.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-2xl text-left transition group shadow-sm"
+              className="flex items-center gap-2.5 p-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-card)] hover:bg-[var(--color-paper-2)] text-left transition group"
             >
-              <div className="p-2 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-600">
-                <ImageIcon className="w-5 h-5" />
+              <div className="p-2 rounded-lg bg-[var(--color-paper-2)] text-[var(--color-ink)] group-hover:bg-[var(--color-card)] transition">
+                <ImageIcon className="w-4 h-4" strokeWidth={1.8} />
               </div>
               <div>
-                <span className="font-bold text-slate-900 dark:text-slate-100 text-xs block">PNG Image</span>
-                <span className="text-[10px] text-slate-400">Download picture</span>
+                <span className="font-semibold text-xs text-[var(--color-ink)] block">PNG Image</span>
+                <span className="text-[10px] text-[var(--color-muted)]">Raster image</span>
               </div>
             </button>
 
             <button
               onClick={handleExportJSON}
-              className="flex items-center gap-3 p-3.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-2xl text-left transition group shadow-sm"
+              className="flex items-center gap-2.5 p-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-card)] hover:bg-[var(--color-paper-2)] text-left transition group"
             >
-              <div className="p-2 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600">
-                <FileJson className="w-5 h-5" />
+              <div className="p-2 rounded-lg bg-[var(--color-paper-2)] text-[var(--color-ink)] group-hover:bg-[var(--color-card)] transition">
+                <FileJson className="w-4 h-4" strokeWidth={1.8} />
               </div>
               <div>
-                <span className="font-bold text-slate-900 dark:text-slate-100 text-xs block">JSON File</span>
-                <span className="text-[10px] text-slate-400">Raw canvas data</span>
+                <span className="font-semibold text-xs text-[var(--color-ink)] block">JSON File</span>
+                <span className="text-[10px] text-[var(--color-muted)]">Vector schema</span>
               </div>
             </button>
           </div>
 
-          {/* Google Drive Direct Backup */}
-          <button
-            onClick={handleSaveToDrive}
-            disabled={savingToDrive}
-            className="w-full flex items-center justify-center gap-2.5 py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-2xl transition shadow-md"
-          >
-            <CloudUpload className="w-4 h-4" />
-            {savingToDrive ? 'Saving to Google Drive...' : 'Backup Directly to Google Drive'}
-          </button>
+          {/* Cloud Actions */}
+          <div className="pt-2 space-y-2">
+            <button
+              onClick={handleSaveToDrive}
+              disabled={savingToDrive}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 hallmark-btn-primary rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50"
+            >
+              {savingToDrive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
+              <span>{savingToDrive ? 'Uploading to Drive…' : 'Save Copy to Google Drive'}</span>
+            </button>
 
-          {/* Share Link */}
-          <button
-            onClick={handleCopyLink}
-            className="w-full flex items-center justify-center gap-2 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs rounded-xl transition"
-          >
-            {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-            {copied ? 'Link Copied to Clipboard!' : 'Copy Drawing Share Link'}
-          </button>
+            <button
+              onClick={handleCopyLink}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:bg-[var(--color-rule-subtle)] text-[var(--color-ink)] font-medium text-xs transition"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-[var(--color-success)]" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? 'Link Copied to Clipboard' : 'Copy Share Link'}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

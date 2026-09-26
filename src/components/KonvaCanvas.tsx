@@ -385,12 +385,12 @@ export const KonvaCanvas = ({
   };
 
   return (
-    <div className="w-full h-full relative bg-[#fcfcfc] dark:bg-[#121212] overflow-hidden select-none">
+    <div className="w-full h-full relative bg-[var(--color-paper)] overflow-hidden select-none">
       {/* Background Dot Grid */}
       <div 
-        className="absolute inset-0 pointer-events-none opacity-40 dark:opacity-20"
+        className="absolute inset-0 pointer-events-none opacity-60 dark:opacity-30"
         style={{
-          backgroundImage: 'radial-gradient(circle, #cbd5e1 1px, transparent 1px)',
+          backgroundImage: 'radial-gradient(circle, var(--color-rule) 1.2px, transparent 1.2px)',
           backgroundSize: `${24 * viewport.scale}px ${24 * viewport.scale}px`,
           backgroundPosition: `${viewport.x}px ${viewport.y}px`,
         }}
@@ -684,6 +684,13 @@ export const KonvaCanvas = ({
           {/* Transformer for Selection tool */}
           <Transformer
             ref={transformerRef}
+            borderStroke="#c2410c"
+            borderStrokeWidth={1.5}
+            borderDash={[4, 4]}
+            anchorStroke="#c2410c"
+            anchorFill="#ffffff"
+            anchorSize={8}
+            anchorCornerRadius={2}
             boundBoxFunc={(oldBox, newBox) => {
               if (Math.abs(newBox.width) < 10 || Math.abs(newBox.height) < 10) {
                 return oldBox;
@@ -707,12 +714,12 @@ export const KonvaCanvas = ({
             }
           }}
           autoFocus
-          className="absolute z-30 p-1 font-sans text-xl bg-white/90 dark:bg-slate-900/90 border border-purple-500 rounded-md outline-none resize-none shadow-xl text-slate-900 dark:text-slate-100"
+          className="absolute z-30 p-1.5 font-sans text-xl bg-[var(--color-card)] border border-[var(--color-accent)] rounded-lg outline-none ring-2 ring-[var(--color-focus)]/30 resize-none shadow-popover text-[var(--color-ink)]"
           style={{
             left: `${editingTextPos.x}px`,
             top: `${editingTextPos.y}px`,
-            minWidth: '150px',
-            minHeight: '40px',
+            minWidth: '160px',
+            minHeight: '44px',
           }}
         />
       )}

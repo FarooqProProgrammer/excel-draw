@@ -34,7 +34,7 @@ function App() {
   const [activeTool, setActiveTool] = useState<ToolType>('select');
 
   // Styling properties
-  const [strokeColor, setStrokeColor] = useState<string>('#1e293b');
+  const [strokeColor, setStrokeColor] = useState<string>('#1c1917');
   const [fillColor, setFillColor] = useState<string>('transparent');
   const [strokeWidth, setStrokeWidth] = useState<number>(4);
   const [opacity, setOpacity] = useState<number>(1);
@@ -324,80 +324,99 @@ function App() {
   };
 
   return (
-    <div className="w-screen h-screen overflow-hidden bg-[#fafafa] dark:bg-[#121212] font-sans relative">
-      {/* Top Left: Brand, Title, Undo / Redo */}
-      <HeaderLeft
-        title={title}
-        onTitleChange={setTitle}
-        canUndo={historyStep > 0}
-        canRedo={historyStep < history.length - 1}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onNewDrawing={handleNewDrawing}
-      />
+    <div className="w-screen h-screen overflow-hidden bg-[var(--color-paper)] text-[var(--color-ink)] font-sans relative select-none">
+      {/* Top Header Bar Container */}
+      <header className="fixed top-4 inset-x-0 z-40 pointer-events-none select-none">
+        <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between">
+          <div className="pointer-events-auto">
+            <HeaderLeft
+              title={title}
+              onTitleChange={setTitle}
+              canUndo={historyStep > 0}
+              canRedo={historyStep < history.length - 1}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onNewDrawing={handleNewDrawing}
+            />
+          </div>
 
-      {/* Top Right: Save Status, Drawings, Google Drive, Export, User Auth */}
-      <HeaderRight
-        saveStatus={saveStatus}
-        user={user}
-        isDriveConnected={isGoogleDriveConnected()}
-        onOpenAuth={() => setIsAuthOpen(true)}
-        onOpenDrawings={() => setIsDrawingsOpen(true)}
-        onOpenGoogleDrive={() => setIsDriveOpen(true)}
-        onOpenExport={() => setIsExportOpen(true)}
-      />
+          <div className="pointer-events-auto">
+            <HeaderRight
+              saveStatus={saveStatus}
+              user={user}
+              isDriveConnected={isGoogleDriveConnected()}
+              onOpenAuth={() => setIsAuthOpen(true)}
+              onOpenDrawings={() => setIsDrawingsOpen(true)}
+              onOpenGoogleDrive={() => setIsDriveOpen(true)}
+              onOpenExport={() => setIsExportOpen(true)}
+            />
+          </div>
+        </div>
+      </header>
 
-      {/* Left Dock: Properties Panel (Colors, Stroke, Delete, Duplicate) */}
-      <PropertiesPanel
-        selectedElement={selectedElement}
-        strokeColor={strokeColor}
-        setStrokeColor={(c) => {
-          setStrokeColor(c);
-          if (selectedId) {
-            setElements((prev) =>
-              prev.map((el) => (el.id === selectedId ? { ...el, stroke: c } : el))
-            );
-            commitHistory();
-          }
-        }}
-        fillColor={fillColor}
-        setFillColor={(c) => {
-          setFillColor(c);
-          if (selectedId) {
-            setElements((prev) =>
-              prev.map((el) => (el.id === selectedId ? { ...el, fill: c } : el))
-            );
-            commitHistory();
-          }
-        }}
-        strokeWidth={strokeWidth}
-        setStrokeWidth={(w) => {
-          setStrokeWidth(w);
-          if (selectedId) {
-            setElements((prev) =>
-              prev.map((el) => (el.id === selectedId ? { ...el, strokeWidth: w } : el))
-            );
-            commitHistory();
-          }
-        }}
-        opacity={opacity}
-        setOpacity={setOpacity}
-        onDeleteSelected={handleDeleteSelected}
-        onDuplicateSelected={handleDuplicateSelected}
-      />
+      {/* Contextual Properties Inspector Container */}
+      <div className="fixed top-20 inset-x-0 z-40 pointer-events-none select-none">
+        <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex">
+          <div className="pointer-events-auto">
+            <PropertiesPanel
+              selectedElement={selectedElement}
+              strokeColor={strokeColor}
+              setStrokeColor={(c) => {
+                setStrokeColor(c);
+                if (selectedId) {
+                  setElements((prev) =>
+                    prev.map((el) => (el.id === selectedId ? { ...el, stroke: c } : el))
+                  );
+                  commitHistory();
+                }
+              }}
+              fillColor={fillColor}
+              setFillColor={(c) => {
+                setFillColor(c);
+                if (selectedId) {
+                  setElements((prev) =>
+                    prev.map((el) => (el.id === selectedId ? { ...el, fill: c } : el))
+                  );
+                  commitHistory();
+                }
+              }}
+              strokeWidth={strokeWidth}
+              setStrokeWidth={(w) => {
+                setStrokeWidth(w);
+                if (selectedId) {
+                  setElements((prev) =>
+                    prev.map((el) => (el.id === selectedId ? { ...el, strokeWidth: w } : el))
+                  );
+                  commitHistory();
+                }
+              }}
+              opacity={opacity}
+              setOpacity={setOpacity}
+              onDeleteSelected={handleDeleteSelected}
+              onDuplicateSelected={handleDuplicateSelected}
+            />
+          </div>
+        </div>
+      </div>
 
-      {/* Bottom Center: FigJam / Miro Floating Creative Toolbar */}
+      {/* Bottom Center: Floating Tool Dock */}
       <Toolbar
         activeTool={activeTool}
         setActiveTool={setActiveTool}
         onImageUpload={handleImageUpload}
       />
 
-      {/* Bottom Right: Zoom & Viewport Controls */}
-      <BottomControls
-        viewport={viewport}
-        setViewport={setViewport}
-      />
+      {/* Bottom Right: Zoom & Viewport Controls Container */}
+      <div className="fixed bottom-6 inset-x-0 z-40 pointer-events-none select-none">
+        <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex justify-end">
+          <div className="pointer-events-auto">
+            <BottomControls
+              viewport={viewport}
+              setViewport={setViewport}
+            />
+          </div>
+        </div>
+      </div>
 
       {/* Main Konva Infinite Canvas */}
       <KonvaCanvas
