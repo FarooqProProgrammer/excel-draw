@@ -8,6 +8,7 @@ import { Dashboard } from './routes/Dashboard'
 import { EditorPage } from './routes/EditorPage'
 import { Landing } from './routes/Landing'
 import { initTheme } from './theme'
+import { McpBridge } from './mcp/McpBridge'
 
 initTheme()
 
@@ -15,6 +16,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <SessionProvider>
+        <McpBridge />
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/sign-in/*" element={<SignInPage />} />

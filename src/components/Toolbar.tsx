@@ -2,7 +2,7 @@
  * states: default · hover · focus · active · disabled
  * contrast: pass (48)
  */
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { 
   MousePointer, 
   Hand, 
@@ -18,7 +18,11 @@ import {
   StickyNote,
   Type, 
   Image as ImageIcon, 
-  Eraser
+  Eraser,
+  Hexagon,
+  RectangleHorizontal,
+  Zap,
+  Frame,
 } from 'lucide-react';
 import type { ToolType } from '../types/canvas';
 
@@ -43,6 +47,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       group: 'navigate',
       items: [
         { id: 'select', icon: <MousePointer className="w-4 h-4" strokeWidth={1.8} />, label: 'Select & Move', shortcut: 'V' },
+        { id: 'frame', icon: <Frame className="w-4 h-4" strokeWidth={1.8} />, label: 'Frame', shortcut: 'F' },
         { id: 'pan', icon: <Hand className="w-4 h-4" strokeWidth={1.8} />, label: 'Pan Canvas', shortcut: 'H' },
       ],
     },
@@ -53,6 +58,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         { id: 'diamond', icon: <Diamond className="w-4 h-4" strokeWidth={1.8} />, label: 'Diamond', shortcut: 'D' },
         { id: 'circle', icon: <Circle className="w-4 h-4" strokeWidth={1.8} />, label: 'Circle', shortcut: 'C' },
         { id: 'triangle', icon: <Triangle className="w-4 h-4" strokeWidth={1.8} />, label: 'Triangle', shortcut: 'Y' },
+        { id: 'hexagon', icon: <Hexagon className="w-4 h-4" strokeWidth={1.8} />, label: 'Hexagon', shortcut: 'X' },
+        { id: 'parallelogram', icon: <RectangleHorizontal className="w-4 h-4 -skew-x-12" strokeWidth={1.8} />, label: 'Parallelogram', shortcut: 'G' },
         { id: 'star', icon: <Star className="w-4 h-4" strokeWidth={1.8} />, label: 'Star', shortcut: 'S' },
         { id: 'arrow', icon: <ArrowUpRight className="w-4 h-4" strokeWidth={1.8} />, label: 'Arrow', shortcut: 'A' },
         { id: 'line', icon: <Minus className="w-4 h-4" strokeWidth={1.8} />, label: 'Line', shortcut: 'L' },
@@ -66,10 +73,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         { id: 'sticky', icon: <StickyNote className="w-4 h-4" strokeWidth={1.8} />, label: 'Sticky Note', shortcut: 'N' },
         { id: 'text', icon: <Type className="w-4 h-4" strokeWidth={1.8} />, label: 'Text', shortcut: 'T' },
         { id: 'image', icon: <ImageIcon className="w-4 h-4" strokeWidth={1.8} />, label: 'Add Image', shortcut: 'I' },
+        { id: 'laser', icon: <Zap className="w-4 h-4" strokeWidth={1.8} />, label: 'Laser pointer', shortcut: 'K' },
         { id: 'eraser', icon: <Eraser className="w-4 h-4" strokeWidth={1.8} />, label: 'Eraser', shortcut: 'E' },
       ],
     },
   ];
+
+  useEffect(() => {
+    const open = (e: KeyboardEvent) => {
+      const busy = (e.target as HTMLElement).closest('input, textarea, [role=dialog]');
+      if (!busy && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'i') fileInputRef.current?.click();
+    };
+    window.addEventListener('keydown', open);
+    return () => window.removeEventListener('keydown', open);
+  }, []);
 
   const handleToolClick = (toolId: ToolType) => {
     if (toolId === 'image') {
@@ -88,50 +105,31 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   };
 
   return (
-    <nav 
-      aria-label="Drawing Tools"
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 p-1.5 rounded-2xl hallmark-dock transition-all max-w-[95vw] overflow-x-auto shadow-dock"
-    >
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={handleFileChange}
-        accept="image/*"
-        className="hidden"
-        aria-hidden="true"
-      />
-
-      {toolGroups.map((group, groupIdx) => (
-        <React.Fragment key={group.group}>
-          {groupIdx > 0 && (
-            <div className="h-5 w-px bg-[var(--color-rule)] my-auto mx-0.5 shrink-0" aria-hidden="true" />
-          )}
-          <div className="flex items-center gap-1 shrink-0">
-            {group.items.map((tool) => {
-              const isActive = activeTool === tool.id;
-              return (
-                <button
-                  key={tool.id}
-                  onClick={() => handleToolClick(tool.id)}
-                  aria-pressed={isActive}
-                  aria-label={`${tool.label} (Press ${tool.shortcut})`}
-                  className={`group relative p-2.5 rounded-xl flex items-center justify-center transition-all ${
-                    isActive
-                      ? 'bg-[var(--color-accent-subtle)] text-[var(--color-accent)] font-semibold shadow-xs ring-1 ring-[var(--color-accent)]'
-                      : 'hallmark-btn-subtle'
-                  }`}
-                  title={`${tool.label} (${tool.shortcut})`}
-                >
-                  {tool.icon}
-                  <span className="absolute -bottom-0.5 right-1 text-[8px] font-mono opacity-40 group-hover:opacity-75">
-                    {tool.shortcut}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </React.Fragment>
-      ))}
-    </nav>
+    <div className="fixed z-40 pointer-events-none max-md:inset-x-2 max-md:bottom-2 md:left-3 md:top-14 md:bottom-0 flex md:items-center justify-center">
+      <nav
+        aria-label="Drawing tools"
+        className="dock pointer-events-auto flex md:flex-col gap-0.5 p-1 rounded-xl max-w-full overflow-x-auto md:max-h-[calc(100%-1.5rem)] md:overflow-x-hidden md:overflow-y-auto"
+      >
+        <input type="file" ref={fileInputRef} onChange={handleFileChange} accept="image/*" className="hidden" aria-hidden="true" />
+        {toolGroups.map((group, groupIdx) => (
+          <React.Fragment key={group.group}>
+            {groupIdx > 0 && <div className="shrink-0 bg-[var(--color-rule)] max-md:w-px max-md:h-6 max-md:my-auto max-md:mx-0.5 md:h-px md:my-0.5" aria-hidden="true" />}
+            {group.items.map((tool) => (
+              <button
+                key={tool.id}
+                type="button"
+                onClick={() => handleToolClick(tool.id)}
+                aria-pressed={activeTool === tool.id}
+                aria-label={`${tool.label} (${tool.shortcut})`}
+                title={`${tool.label} (${tool.shortcut})`}
+                className="icon-btn max-md:!w-10 max-md:!h-10 md:!h-8"
+              >
+                {tool.icon}
+              </button>
+            ))}
+          </React.Fragment>
+        ))}
+      </nav>
+    </div>
   );
 };

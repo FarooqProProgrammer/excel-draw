@@ -6,6 +6,10 @@ export type ToolType =
   | 'diamond' 
   | 'triangle'
   | 'star'
+  | 'hexagon'
+  | 'parallelogram'
+  | 'laser'
+  | 'frame'
   | 'arrow' 
   | 'line' 
   | 'pencil' 
@@ -24,6 +28,9 @@ export interface CanvasElement {
     | 'diamond' 
     | 'triangle' 
     | 'star' 
+    | 'hexagon'
+    | 'parallelogram'
+    | 'frame'
     | 'arrow' 
     | 'line' 
     | 'pencil' 
@@ -41,6 +48,7 @@ export interface CanvasElement {
   strokeWidth: number;
   opacity: number;
   dash?: number[];
+  locked?: boolean;
   text?: string;
   fontSize?: number;
   fontFamily?: string;

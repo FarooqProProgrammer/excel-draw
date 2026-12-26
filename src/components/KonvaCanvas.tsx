@@ -13,6 +13,7 @@ import {
   Transformer 
 } from 'react-konva';
 import { TextFormattingBar } from './TextFormattingBar';
+import { elementBox } from '../lib/board';
 import type { CanvasElement, ToolType, CanvasViewport } from '../types/canvas';
 
 // Shape Connector Dot Point Definition
@@ -57,6 +58,24 @@ export const getShapeLocalPoints = (el: CanvasElement): { lx: number; ly: number
       { lx: w, ly: h / 2, dir: 'right' },
       { lx: w / 2, ly: h, dir: 'bottom' },
       { lx: 0, ly: h / 2, dir: 'left' },
+    ];
+  }
+
+  if (el.type === 'hexagon') {
+    return [
+      { lx: w / 2, ly: 0, dir: 'top' },
+      { lx: w, ly: h / 2, dir: 'right' },
+      { lx: w / 2, ly: h, dir: 'bottom' },
+      { lx: 0, ly: h / 2, dir: 'left' },
+    ];
+  }
+
+  if (el.type === 'parallelogram') {
+    return [
+      { lx: w * 0.6, ly: 0, dir: 'top' },
+      { lx: w * 0.9, ly: h / 2, dir: 'right' },
+      { lx: w * 0.4, ly: h, dir: 'bottom' },
+      { lx: w * 0.1, ly: h / 2, dir: 'left' },
     ];
   }
 
@@ -146,7 +165,7 @@ export const findNearestConnector = (
 
   for (const el of elements) {
     if (excludeShapeId && el.id === excludeShapeId) continue;
-    if (!['rect', 'circle', 'diamond', 'triangle', 'star', 'sticky'].includes(el.type)) continue;
+    if (!['rect', 'circle', 'diamond', 'triangle', 'star', 'sticky', 'hexagon', 'parallelogram'].includes(el.type)) continue;
 
     const connectors = getShapeConnectors(el, stage);
     for (const c of connectors) {
@@ -172,6 +191,8 @@ interface KonvaCanvasProps {
   fillColor: string;
   strokeWidth: number;
   opacity: number;
+  dash?: number[];
+  snap?: boolean;
   viewport: CanvasViewport;
   setViewport: (vp: CanvasViewport | ((prev: CanvasViewport) => CanvasViewport)) => void;
   onCommitHistory?: () => void;
@@ -199,6 +220,9 @@ export const normalizeElement = (el: CanvasElement): CanvasElement => {
   }
   return el;
 };
+
+const GRID = 24;
+const toGrid = (v: number) => Math.round(v / GRID) * GRID;
 
 // Helper to render HTMLImage in Konva
 const URLImage = ({
@@ -234,7 +258,7 @@ const URLImage = ({
       scaleX={element.scaleX || 1}
       scaleY={element.scaleY || 1}
       opacity={element.opacity || 1}
-      draggable={isSelected}
+      draggable={isSelected && !element.locked}
       onClick={onSelect}
       onTap={onSelect}
       onDragStart={onDragStart}
@@ -266,6 +290,8 @@ export const KonvaCanvas = ({
   fillColor,
   strokeWidth,
   opacity,
+  dash,
+  snap,
   viewport,
   setViewport,
   onCommitHistory,
@@ -302,11 +328,15 @@ export const KonvaCanvas = ({
   const drawingStartShapeIdRef = useRef<string | null>(null);
 
   const [transformTick, setTransformTick] = useState(0);
+  // Laser trail: shown while pointing, never saved.
+  const [laser, setLaser] = useState<number[]>([]);
+  const laserOn = useRef(false);
+  const laserTimer = useRef(0);
 
   // Compute visible connector points
   const visibleConnectorPoints = useMemo(() => {
     const result: ConnectorPoint[] = [];
-    const relevantTypes = ['rect', 'circle', 'diamond', 'triangle', 'star', 'sticky'];
+    const relevantTypes = ['rect', 'circle', 'diamond', 'triangle', 'star', 'sticky', 'hexagon', 'parallelogram'];
     const showAll = activeTool === 'arrow' || activeTool === 'line' || isDraggingConnector;
     const stage = stageRef.current;
 
@@ -351,6 +381,7 @@ export const KonvaCanvas = ({
       const stage = stageRef.current;
       if (stage) {
         const nodes = selectedIds
+          .filter((id) => !elements.find((el) => el.id === id)?.locked)
           .map((id) => stage.findOne('#' + id))
           .filter(Boolean);
 
@@ -370,12 +401,12 @@ export const KonvaCanvas = ({
     (stage: any) => {
       const pointer = stage.getPointerPosition();
       if (!pointer) return { x: 0, y: 0 };
-      return {
-        x: (pointer.x - viewport.x) / viewport.scale,
-        y: (pointer.y - viewport.y) / viewport.scale,
-      };
+      const x = (pointer.x - viewport.x) / viewport.scale;
+      const y = (pointer.y - viewport.y) / viewport.scale;
+      const free = ['select', 'pan', 'pencil', 'highlighter', 'laser', 'eraser'].includes(activeTool);
+      return snap && !free ? { x: toGrid(x), y: toGrid(y) } : { x, y };
     },
-    [viewport]
+    [viewport, snap, activeTool]
   );
 
   // Helper to calculate shape origin accounting for centered shapes
@@ -429,9 +460,21 @@ export const KonvaCanvas = ({
       currentSelectedIds = groupIds;
     }
 
+    const inside = new Set<string>();
+    elements
+      .filter((frame) => frame.type === 'frame' && currentSelectedIds.includes(frame.id))
+      .forEach((frame) => {
+        elements.forEach((item) => {
+          const box = elementBox(item);
+          const cx = box.x + box.width / 2;
+          const cy = box.y + box.height / 2;
+          if (cx > frame.x && cx < frame.x + (frame.width ?? 0) && cy > frame.y && cy < frame.y + (frame.height ?? 0)) inside.add(item.id);
+        });
+      });
+
     const newMap = new Map<string, { x: number; y: number }>();
     elements.forEach((item) => {
-      if (currentSelectedIds.includes(item.id)) {
+      if ((currentSelectedIds.includes(item.id) || inside.has(item.id)) && !item.locked) {
         newMap.set(item.id, {
           x: item.x,
           y: item.y,
@@ -488,8 +531,21 @@ export const KonvaCanvas = ({
     const offsetX = isCenterShape ? (draggedEl.width || 0) / 2 : 0;
     const offsetY = isCenterShape ? (draggedEl.height || 0) / 2 : 0;
 
-    const dx = e.target.x() - (startData.x + offsetX);
-    const dy = e.target.y() - (startData.y + offsetY);
+    let dx = e.target.x() - (startData.x + offsetX);
+    let dy = e.target.y() - (startData.y + offsetY);
+    if (snap) {
+      dx = toGrid(startData.x + dx) - startData.x;
+      dy = toGrid(startData.y + dy) - startData.y;
+      // Move the nodes too: an unchanged position would not be re-applied by React.
+      dragStartMapRef.current.forEach((start, id) => {
+        const item = elements.find((el) => el.id === id);
+        const centred = item?.type === 'circle' || item?.type === 'star';
+        stageRef.current?.findOne('#' + id)?.position({
+          x: start.x + dx + (centred ? (item?.width || 0) / 2 : 0),
+          y: start.y + dy + (centred ? (item?.height || 0) / 2 : 0),
+        });
+      });
+    }
 
     const movedIds = new Set(dragStartMapRef.current.keys());
 
@@ -547,6 +603,7 @@ export const KonvaCanvas = ({
       stroke: strokeColor || '#1e293b',
       fill: strokeColor || '#1e293b',
       strokeWidth: Math.max(2, strokeWidth),
+      dash,
       opacity: 1,
     };
     setElements((prev) => [...prev, newArrow]);
@@ -558,6 +615,8 @@ export const KonvaCanvas = ({
     const stage = stageRef.current;
     if (!stage) return;
 
+    if (e.evt.button === 2) return;
+
     // Pan mode or middle click or spacebar
     if (activeTool === 'pan' || e.evt.button === 1 || e.evt.spaceKey) {
       return;
@@ -565,6 +624,13 @@ export const KonvaCanvas = ({
 
     const clickedOnEmpty = e.target === stage;
     const pt = getCanvasPoint(stage);
+
+    if (activeTool === 'laser') {
+      window.clearTimeout(laserTimer.current);
+      laserOn.current = true;
+      setLaser([pt.x, pt.y]);
+      return;
+    }
 
     if (activeTool === 'select') {
       if (clickedOnEmpty) {
@@ -585,8 +651,9 @@ export const KonvaCanvas = ({
       if (!clickedOnEmpty && e.target.id()) {
         const clickedId = e.target.id();
         const clickedEl = elements.find((item) => item.id === clickedId);
+        if (clickedEl?.locked) return;
         const toRemoveIds = clickedEl?.groupId
-          ? elements.filter((item) => item.groupId === clickedEl.groupId).map((item) => item.id)
+          ? elements.filter((item) => item.groupId === clickedEl.groupId && !item.locked).map((item) => item.id)
           : [clickedId];
 
         setElements((prev) => prev.filter((el) => !toRemoveIds.includes(el.id)));
@@ -670,7 +737,21 @@ export const KonvaCanvas = ({
     const newId = 'shape_' + Date.now();
 
     let newEl: CanvasElement;
-    if (activeTool === 'rect') {
+    if (activeTool === 'frame') {
+      newEl = {
+        id: newId,
+        type: 'frame',
+        x: pt.x,
+        y: pt.y,
+        width: 1,
+        height: 1,
+        text: `Frame ${elements.filter((el) => el.type === 'frame').length + 1}`,
+        stroke: '#94a3b8',
+        fill: '',
+        strokeWidth: 2,
+        opacity: 1,
+      };
+    } else if (activeTool === 'rect') {
       newEl = {
         id: newId,
         type: 'rect',
@@ -723,10 +804,10 @@ export const KonvaCanvas = ({
         strokeWidth,
         opacity,
       };
-    } else if (activeTool === 'diamond') {
+    } else if (activeTool === 'diamond' || activeTool === 'hexagon' || activeTool === 'parallelogram') {
       newEl = {
         id: newId,
-        type: 'diamond',
+        type: activeTool,
         x: pt.x,
         y: pt.y,
         width: 1,
@@ -781,6 +862,7 @@ export const KonvaCanvas = ({
       };
     }
 
+    if (newEl.type !== 'pencil' && newEl.type !== 'highlighter') newEl.dash = dash;
     setElements((prev) => [...prev, newEl]);
     setSelectedIds([newId]);
   };
@@ -791,6 +873,11 @@ export const KonvaCanvas = ({
     if (!stage) return;
 
     const pt = getCanvasPoint(stage);
+
+    if (laserOn.current) {
+      setLaser((prev) => [...prev.slice(-80), pt.x, pt.y]);
+      return;
+    }
 
     // Connector drag mode (dragging an arrow starting from a shape dot connector)
     if (isDraggingConnector && connectorDragRef.current) {
@@ -822,7 +909,7 @@ export const KonvaCanvas = ({
       if (prev.length === 0) return prev;
       const last = { ...prev[prev.length - 1] };
 
-      if (last.type === 'rect') {
+      if (last.type === 'rect' || last.type === 'frame') {
         last.width = pt.x - last.x;
         last.height = pt.y - last.y;
       } else if (last.type === 'circle') {
@@ -843,6 +930,14 @@ export const KonvaCanvas = ({
         const radius = Math.sqrt(Math.pow(pt.x - last.x, 2) + Math.pow(pt.y - last.y, 2));
         last.width = radius * 2;
         last.height = radius * 2;
+      } else if (last.type === 'hexagon' || last.type === 'parallelogram') {
+        const w = pt.x - last.x;
+        const h = pt.y - last.y;
+        last.width = Math.abs(w);
+        last.height = Math.abs(h);
+        last.points = last.type === 'hexagon'
+          ? [w * 0.25, 0, w * 0.75, 0, w, h / 2, w * 0.75, h, w * 0.25, h, 0, h / 2]
+          : [w * 0.2, 0, w, 0, w * 0.8, h, 0, h];
       } else if (last.type === 'diamond') {
         const w = pt.x - last.x;
         const h = pt.y - last.y;
@@ -872,6 +967,11 @@ export const KonvaCanvas = ({
 
   // Mouse Up / Touch End
   const handleMouseUp = (e: any) => {
+    if (laserOn.current) {
+      laserOn.current = false;
+      laserTimer.current = window.setTimeout(() => setLaser([]), 600);
+      return;
+    }
     // Finish connector drag
     if (isDraggingConnector) {
       setIsDraggingConnector(false);
@@ -931,7 +1031,8 @@ export const KonvaCanvas = ({
 
           // AABB bounding box intersection
           const overlaps = !(elMaxX < minX || elMinX > maxX || elMaxY < minY || elMinY > maxY);
-          if (overlaps) {
+          const contained = elMinX >= minX && elMaxX <= maxX && elMinY >= minY && elMaxY <= maxY;
+          if (el.type === 'frame' ? contained : overlaps) {
             intersectedIds.push(el.id);
           }
         });
@@ -954,6 +1055,20 @@ export const KonvaCanvas = ({
 
     if (isDrawing) {
       setIsDrawing(false);
+      setElements((prev) => {
+        const last = prev[prev.length - 1];
+        if (last?.type !== 'frame') return prev;
+        const w = last.width ?? 0;
+        const h = last.height ?? 0;
+        const frame = {
+          ...last,
+          x: Math.min(last.x, last.x + w),
+          y: Math.min(last.y, last.y + h),
+          width: Math.max(Math.abs(w), 120),
+          height: Math.max(Math.abs(h), 80),
+        };
+        return [frame, ...prev.slice(0, -1)];
+      });
       setSnapTargetPoint(null);
       drawingStartShapeIdRef.current = null;
       // Auto-switch back to select tool after creating shape
@@ -1256,9 +1371,9 @@ export const KonvaCanvas = ({
     <div className="canvas-surface touch-none w-full h-full relative bg-[var(--color-paper)] overflow-hidden select-none">
       {/* Background Dot Grid */}
       <div 
-        className="absolute inset-0 pointer-events-none opacity-60 dark:opacity-30"
+        className="absolute inset-0 pointer-events-none"
         style={{
-          backgroundImage: 'radial-gradient(circle, var(--color-rule) 1.2px, transparent 1.2px)',
+          backgroundImage: 'radial-gradient(circle, oklch(76% 0.02 255) 1.4px, transparent 1.4px)',
           backgroundSize: `${24 * viewport.scale}px ${24 * viewport.scale}px`,
           backgroundPosition: `${viewport.x}px ${viewport.y}px`,
         }}
@@ -1305,6 +1420,31 @@ export const KonvaCanvas = ({
           {elements.map((el) => {
             const isSelected = selectedIds.includes(el.id);
 
+            if (el.type === 'frame') {
+              // No fill, so clicks inside the frame still reach the board.
+              return (
+                <Group
+                  key={el.id}
+                  id={el.id}
+                  x={el.x}
+                  y={el.y}
+                  rotation={el.rotation || 0}
+                  scaleX={el.scaleX || 1}
+                  scaleY={el.scaleY || 1}
+                  draggable={activeTool === 'select' && !el.locked}
+                  onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
+                  onTap={() => handleSelectElement(el.id, false)}
+                  onDragStart={(e) => handleShapeDragStart(e, el)}
+                  onDragMove={(e) => handleShapeDragMove(e, el)}
+                  onDragEnd={(e) => handleShapeDragEnd(e, el)}
+                  onTransformEnd={(e) => handleShapeTransformEnd(e, el)}
+                >
+                  <Rect width={el.width} height={el.height} stroke={el.stroke} strokeWidth={el.strokeWidth} cornerRadius={8} hitStrokeWidth={16} />
+                  <KonvaText y={-26} text={el.text || ''} fontSize={16} fontStyle="bold" fill="#475569" />
+                </Group>
+              );
+            }
+
             if (el.type === 'rect') {
               return (
                 <Rect
@@ -1317,12 +1457,13 @@ export const KonvaCanvas = ({
                   stroke={el.stroke}
                   fill={el.fill}
                   strokeWidth={el.strokeWidth}
+                  dash={el.dash}
                   cornerRadius={6}
                   opacity={el.opacity}
                   rotation={el.rotation || 0}
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
-                  draggable={activeTool === 'select'}
+                  draggable={activeTool === 'select' && !el.locked}
                   onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
                   onTap={() => handleSelectElement(el.id, false)}
                   onDragStart={(e) => handleShapeDragStart(e, el)}
@@ -1348,11 +1489,12 @@ export const KonvaCanvas = ({
                   stroke={el.stroke}
                   fill={el.fill}
                   strokeWidth={el.strokeWidth}
+                  dash={el.dash}
                   opacity={el.opacity}
                   rotation={el.rotation || 0}
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
-                  draggable={activeTool === 'select'}
+                  draggable={activeTool === 'select' && !el.locked}
                   onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
                   onTap={() => handleSelectElement(el.id, false)}
                   onDragStart={(e) => handleShapeDragStart(e, el)}
@@ -1365,7 +1507,7 @@ export const KonvaCanvas = ({
               );
             }
 
-            if (el.type === 'diamond') {
+            if (el.type === 'diamond' || el.type === 'hexagon' || el.type === 'parallelogram') {
               return (
                 <Line
                   key={el.id}
@@ -1377,11 +1519,12 @@ export const KonvaCanvas = ({
                   stroke={el.stroke}
                   fill={el.fill}
                   strokeWidth={el.strokeWidth}
+                  dash={el.dash}
                   opacity={el.opacity}
                   rotation={el.rotation || 0}
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
-                  draggable={activeTool === 'select'}
+                  draggable={activeTool === 'select' && !el.locked}
                   onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
                   onTap={() => handleSelectElement(el.id, false)}
                   onDragStart={(e) => handleShapeDragStart(e, el)}
@@ -1406,11 +1549,12 @@ export const KonvaCanvas = ({
                   stroke={el.stroke}
                   fill={el.fill}
                   strokeWidth={el.strokeWidth}
+                  dash={el.dash}
                   opacity={el.opacity}
                   rotation={el.rotation || 0}
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
-                  draggable={activeTool === 'select'}
+                  draggable={activeTool === 'select' && !el.locked}
                   onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
                   onTap={() => handleSelectElement(el.id, false)}
                   onDragStart={(e) => handleShapeDragStart(e, el)}
@@ -1437,11 +1581,12 @@ export const KonvaCanvas = ({
                   stroke={el.stroke}
                   fill={el.fill}
                   strokeWidth={el.strokeWidth}
+                  dash={el.dash}
                   opacity={el.opacity}
                   rotation={el.rotation || 0}
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
-                  draggable={activeTool === 'select'}
+                  draggable={activeTool === 'select' && !el.locked}
                   onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
                   onTap={() => handleSelectElement(el.id, false)}
                   onDragStart={(e) => handleShapeDragStart(e, el)}
@@ -1467,11 +1612,12 @@ export const KonvaCanvas = ({
                   stroke={el.stroke}
                   fill={el.stroke}
                   strokeWidth={el.strokeWidth}
+                  dash={el.dash}
                   opacity={el.opacity}
                   rotation={el.rotation || 0}
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
-                  draggable={activeTool === 'select'}
+                  draggable={activeTool === 'select' && !el.locked}
                   onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
                   onTap={() => handleSelectElement(el.id, false)}
                   onDragStart={(e) => handleShapeDragStart(e, el)}
@@ -1492,6 +1638,7 @@ export const KonvaCanvas = ({
                   points={el.points || [0, 0]}
                   stroke={el.stroke}
                   strokeWidth={el.strokeWidth}
+                  dash={el.dash}
                   lineCap={el.type === 'highlighter' ? 'square' : 'round'}
                   lineJoin="round"
                   tension={el.type === 'pencil' || el.type === 'highlighter' ? 0.5 : 0}
@@ -1499,7 +1646,7 @@ export const KonvaCanvas = ({
                   rotation={el.rotation || 0}
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
-                  draggable={activeTool === 'select'}
+                  draggable={activeTool === 'select' && !el.locked}
                   onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
                   onTap={() => handleSelectElement(el.id, false)}
                   onDragStart={(e) => handleShapeDragStart(e, el)}
@@ -1520,10 +1667,11 @@ export const KonvaCanvas = ({
                   rotation={el.rotation || 0}
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
-                  draggable={activeTool === 'select'}
+                  draggable={activeTool === 'select' && !el.locked}
                   onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
                   onTap={() => handleSelectElement(el.id, false)}
                   onDblClick={() => {
+                    if (el.locked) return;
                     setEditingTextId(el.id);
                     setEditingTextValue(el.text || '');
                     setEditingFontSize(el.fontSize || 15);
@@ -1590,10 +1738,11 @@ export const KonvaCanvas = ({
                   rotation={el.rotation || 0}
                   scaleX={el.scaleX || 1}
                   scaleY={el.scaleY || 1}
-                  draggable={activeTool === 'select'}
+                  draggable={activeTool === 'select' && !el.locked}
                   onClick={(e) => handleSelectElement(el.id, e.evt.shiftKey)}
                   onTap={() => handleSelectElement(el.id, false)}
                   onDblClick={() => {
+                    if (el.locked) return;
                     setEditingTextId(el.id);
                     setEditingTextValue(el.text || '');
                     setEditingFontSize(el.fontSize || 20);
@@ -1650,7 +1799,7 @@ export const KonvaCanvas = ({
                     x={cp.x}
                     y={cp.y}
                     radius={16 / viewport.scale}
-                    stroke="#4f46e5"
+                    stroke="#1d5fd0"
                     strokeWidth={2 / viewport.scale}
                     dash={[4 / viewport.scale, 3 / viewport.scale]}
                     opacity={0.85}
@@ -1662,7 +1811,7 @@ export const KonvaCanvas = ({
                   x={cp.x}
                   y={cp.y}
                   radius={(isActive ? 7 : 5) / viewport.scale}
-                  fill={isActive ? '#4f46e5' : '#6366f1'}
+                  fill={isActive ? '#1d5fd0' : '#3b7ae0'}
                   stroke="#ffffff"
                   strokeWidth={2 / viewport.scale}
                   shadowColor="rgba(0,0,0,0.35)"
@@ -1698,8 +1847,8 @@ export const KonvaCanvas = ({
               y={Math.min(selectionBox.startY, selectionBox.currentY)}
               width={Math.abs(selectionBox.currentX - selectionBox.startX)}
               height={Math.abs(selectionBox.currentY - selectionBox.startY)}
-              fill="rgba(194, 65, 12, 0.08)"
-              stroke="#4338ca"
+              fill="rgba(29, 95, 208, 0.08)"
+              stroke="#1d5fd0"
               strokeWidth={1 / viewport.scale}
               dash={[4 / viewport.scale, 4 / viewport.scale]}
               listening={false}
@@ -1709,10 +1858,10 @@ export const KonvaCanvas = ({
           {/* Transformer for Selection tool */}
           <Transformer
             ref={transformerRef}
-            borderStroke="#4338ca"
+            borderStroke="#1d5fd0"
             borderStrokeWidth={1.5}
             borderDash={[4, 4]}
-            anchorStroke="#4338ca"
+            anchorStroke="#1d5fd0"
             anchorFill="#ffffff"
             anchorSize={8}
             anchorCornerRadius={2}
@@ -1746,6 +1895,11 @@ export const KonvaCanvas = ({
               if (onCommitHistory) onCommitHistory();
             }}
           />
+        </Layer>
+        <Layer listening={false}>
+          {laser.length > 0 && (
+            <Line points={laser} stroke="#e11d48" strokeWidth={4 / viewport.scale} lineCap="round" lineJoin="round" tension={0.4} shadowColor="#e11d48" shadowBlur={12} />
+          )}
         </Layer>
       </Stage>
 

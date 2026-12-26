@@ -1,12 +1,17 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type Konva from 'konva';
 import { KonvaCanvas } from '../components/KonvaCanvas';
-import { HeaderLeft } from '../components/HeaderLeft';
+import { BoardTools, FindBar, Minimap, Presentation } from '../components/BoardTools';
+import { EditorTopBar } from '../components/EditorTopBar';
 import { Toolbar } from '../components/Toolbar';
 import { PropertiesPanel } from '../components/PropertiesPanel';
-import { HeaderRight } from '../components/HeaderRight';
 import { BottomControls } from '../components/BottomControls';
 import { ExportModal } from '../components/ExportModal';
+import { ArrangeControls, dashFor, type LineStyle } from '../components/ArrangeControls';
+import { ContextMenu, type MenuItem } from '../components/ContextMenu';
+import { align, cloneElements, distribute, reorder } from '../lib/arrange';
+import { elementBox, fitViewport } from '../lib/board';
+import { useEditorMcp } from '../mcp/useEditorMcp';
 import { createAutosave, type SaveStatus } from '../storage/autosave';
 import { makeThumbnail } from '../storage/thumbnail';
 import type { Drawing, DrawingStore } from '../storage/types';
@@ -33,7 +38,9 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
   const [opacity, setOpacity] = useState<number>(1);
 
   // Viewport / Zoom / Pan
-  const [viewport, setViewport] = useState<CanvasViewport>({ x: 0, y: 0, scale: 1 });
+  const [viewport, setViewport] = useState<CanvasViewport>(() =>
+    fitViewport(initial.elements, window.innerWidth, window.innerHeight),
+  );
 
   // History stack for Undo / Redo
   const [history, setHistory] = useState<CanvasElement[][]>([initial.elements]);
@@ -54,14 +61,16 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
     }),
   );
 
-  // Record history snapshot
-  const commitHistory = useCallback(() => {
-    setHistory((prev) => {
-      const nextHistory = prev.slice(0, historyStep + 1);
-      return [...nextHistory, elements];
-    });
-    setHistoryStep((prev) => prev + 1);
-  }, [elements, historyStep]);
+  // Record history after the change has rendered, so the snapshot is the new state.
+  const [commits, setCommits] = useState(0);
+  const commitHistory = useCallback(() => setCommits((n) => n + 1), []);
+  useEffect(() => {
+    if (!commits || history[historyStep] === elements) return;
+    setHistory([...history.slice(0, historyStep + 1), elements]);
+    setHistoryStep(historyStep + 1);
+    // Runs once per commit; the other values are read as they are at that moment.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [commits]);
 
   const handleUndo = useCallback(() => {
     if (historyStep > 0) {
@@ -135,45 +144,37 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
     commitHistory();
   }, [elements, selectedIds, commitHistory]);
 
-  // Duplicate Selected Elements
-  const handleDuplicateSelected = useCallback(() => {
-    if (selectedIds.length === 0) return;
-    const targets = elements.filter((el) => selectedIds.includes(el.id));
-    if (targets.length === 0) return;
+  const insertCopies = useCallback(
+    (source: CanvasElement[]) => {
+      if (source.length === 0) return;
+      const copies = cloneElements(source);
+      setElements((prev) => [...prev, ...copies]);
+      setSelectedIds(copies.map((el) => el.id));
+      commitHistory();
+    },
+    [commitHistory]
+  );
 
-    const groupIdMap = new Map<string, string>();
-    targets.forEach((el) => {
-      if (el.groupId && !groupIdMap.has(el.groupId)) {
-        groupIdMap.set(
-          el.groupId,
-          'grp_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7)
-        );
-      }
-    });
+  const handleDuplicateSelected = useCallback(
+    () => insertCopies(elements.filter((el) => selectedIds.includes(el.id))),
+    [elements, selectedIds, insertCopies]
+  );
 
-    const newElements: CanvasElement[] = targets.map((target) => {
-      const duplicateId = 'shape_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now();
-      const newGroupId = target.groupId ? groupIdMap.get(target.groupId) : undefined;
+  const clipboard = useRef<CanvasElement[]>([]);
+  const handleCopy = useCallback(() => {
+    const picked = elements.filter((el) => selectedIds.includes(el.id));
+    if (picked.length) clipboard.current = picked;
+  }, [elements, selectedIds]);
+  const handlePaste = useCallback(() => {
+    insertCopies(clipboard.current);
+    // The next paste lands a step further on.
+    clipboard.current = clipboard.current.map((el) => ({ ...el, x: el.x + 20, y: el.y + 20 }));
+  }, [insertCopies]);
 
-      return {
-        ...target,
-        id: duplicateId,
-        groupId: newGroupId,
-        x: target.x + 20,
-        y: target.y + 20,
-        points: target.points ? target.points.map((p) => p + 20) : undefined,
-      };
-    });
-
-    setElements((prev) => [...prev, ...newElements]);
-    setSelectedIds(newElements.map((el) => el.id));
-    commitHistory();
-  }, [elements, selectedIds, commitHistory]);
-
-  // Delete Selected Elements
+  // Delete Selected Elements (locked ones stay)
   const handleDeleteSelected = useCallback(() => {
     if (selectedIds.length === 0) return;
-    setElements((prev) => prev.filter((el) => !selectedIds.includes(el.id)));
+    setElements((prev) => prev.filter((el) => el.locked || !selectedIds.includes(el.id)));
     setSelectedIds([]);
     commitHistory();
   }, [selectedIds, commitHistory]);
@@ -183,17 +184,40 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
     (patch: Partial<CanvasElement>) => {
       if (selectedIds.length === 0) return;
       setElements((prev) =>
-        prev.map((el) => (selectedIds.includes(el.id) ? { ...el, ...patch } : el))
+        prev.map((el) => (selectedIds.includes(el.id) && !el.locked ? { ...el, ...patch } : el))
       );
       commitHistory();
     },
     [selectedIds, commitHistory]
   );
 
+  const change = useCallback(
+    (next: (prev: CanvasElement[]) => CanvasElement[]) => {
+      setElements(next);
+      commitHistory();
+    },
+    [commitHistory]
+  );
+  const allLocked =
+    selectedIds.length > 0 && elements.every((el) => !selectedIds.includes(el.id) || el.locked);
+  const handleToggleLock = useCallback(() => {
+    change((prev) =>
+      prev.map((el) => (selectedIds.includes(el.id) ? { ...el, locked: allLocked ? undefined : true } : el))
+    );
+  }, [change, selectedIds, allLocked]);
+
+  const [lineStyle, setLineStyle] = useState<LineStyle>('solid');
+  const [snap, setSnap] = useState(false);
+  const [presenting, setPresenting] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [showMap, setShowMap] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+
   // Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+      if (presenting) return;
+      if ((e.target as HTMLElement).closest('input, textarea, select, [role=dialog], [role=menu]')) {
         return;
       }
 
@@ -223,6 +247,31 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
           handleDuplicateSelected();
           return;
         }
+        if (e.key.toLowerCase() === 'f') {
+          e.preventDefault();
+          setFinding(true);
+          return;
+        }
+        if (e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          handleCopy();
+          return;
+        }
+        if (e.key.toLowerCase() === 'v') {
+          e.preventDefault();
+          handlePaste();
+          return;
+        }
+        if (e.key === ']' || e.key === '[') {
+          e.preventDefault();
+          change((prev) => reorder(prev, selectedIds, e.key === ']' ? 'front' : 'back'));
+          return;
+        }
+        if (e.key.toLowerCase() === 'l' && e.shiftKey) {
+          e.preventDefault();
+          handleToggleLock();
+          return;
+        }
         if (e.key.toLowerCase() === 'a') {
           e.preventDefault();
           setSelectedIds(elements.map((el) => el.id));
@@ -236,6 +285,20 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
         return;
       }
 
+      if (e.key.startsWith('Arrow') && selectedIds.length > 0) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        change((prev) =>
+          prev.map((el) => (selectedIds.includes(el.id) && !el.locked ? { ...el, x: el.x + dx, y: el.y + dy } : el))
+        );
+        return;
+      }
+
+      // Browser shortcuts such as Ctrl+C must not switch tools.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
       if (e.key === '1' || e.key.toLowerCase() === 'v') {
         setActiveTool('select');
       } else if (e.key === '2' || e.key.toLowerCase() === 'h') {
@@ -248,6 +311,14 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
         setActiveTool('circle');
       } else if (e.key.toLowerCase() === 'y') {
         setActiveTool('triangle');
+      } else if (e.key.toLowerCase() === 'f') {
+        setActiveTool('frame');
+      } else if (e.key.toLowerCase() === 'x') {
+        setActiveTool('hexagon');
+      } else if (e.key.toLowerCase() === 'g') {
+        setActiveTool('parallelogram');
+      } else if (e.key.toLowerCase() === 'k') {
+        setActiveTool('laser');
       } else if (e.key.toLowerCase() === 's') {
         setActiveTool('star');
       } else if (e.key === '6' || e.key.toLowerCase() === 'a') {
@@ -278,6 +349,11 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
     handleDeleteSelected,
     handleUndo,
     handleRedo,
+    handleCopy,
+    handlePaste,
+    handleToggleLock,
+    change,
+    presenting,
   ]);
 
   // Image Upload Handler
@@ -325,79 +401,145 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
   const canGroup = selectedIds.length >= 2;
   const canUngroup = selectedElements.some((el) => !!el.groupId);
 
+  function openMenu(e: React.MouseEvent) {
+    // Text fields keep the browser's own menu.
+    if ((e.target as HTMLElement).tagName !== 'CANVAS') return;
+    e.preventDefault();
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.setPointersPositions(e.nativeEvent);
+    const pointer = stage.getPointerPosition();
+    let node: Konva.Node | null = pointer ? stage.getIntersection(pointer) : null;
+    while (node && !elements.some((el) => el.id === node!.id())) node = node.getParent();
+    const hit = node && elements.find((el) => el.id === node!.id());
+    if (hit && !selectedIds.includes(hit.id)) {
+      setSelectedIds(hit.groupId ? elements.filter((el) => el.groupId === hit.groupId).map((el) => el.id) : [hit.id]);
+    } else if (!hit) {
+      setSelectedIds([]);
+    }
+    setActiveTool('select');
+    setMenu({ x: e.clientX, y: e.clientY });
+  }
+
+  /** Emoji are ordinary text elements, so they move, resize and export like any other. */
+  function stamp(emoji: string) {
+    const size = 48;
+    const id = `text_${crypto.randomUUID()}`;
+    change((prev) => [...prev, {
+      id, type: 'text', text: emoji, fontSize: size, fontFamily: 'sans-serif',
+      x: (window.innerWidth / 2 - viewport.x) / viewport.scale - size / 2,
+      y: (window.innerHeight / 2 - viewport.y) / viewport.scale - size / 2,
+      stroke: '#1c1917', fill: '#1c1917', strokeWidth: 1, opacity: 1,
+    }]);
+    setSelectedIds([id]);
+    setActiveTool('select');
+  }
+
+  /** Centres one element on screen and selects it. */
+  function reveal(el: CanvasElement) {
+    const box = elementBox(el);
+    setViewport({ scale: 1, x: window.innerWidth / 2 - box.x - box.width / 2, y: window.innerHeight / 2 - box.y - box.height / 2 });
+    setSelectedIds([el.id]);
+    setActiveTool('select');
+  }
+
+  useEditorMcp({
+    id: initial.id,
+    title,
+    setTitle,
+    elements,
+    selectedIds,
+    setSelectedIds,
+    change,
+    setViewport,
+    undo: handleUndo,
+    redo: handleRedo,
+    present: (on) => {
+      setSelectedIds([]);
+      setActiveTool(on ? 'laser' : 'select');
+      setPresenting(on);
+    },
+    stageRef,
+  });
+
+  const none = selectedIds.length === 0;
+  const menuItems: MenuItem[] = [
+    { label: 'Copy', keys: 'Ctrl C', run: handleCopy, disabled: none },
+    { label: 'Paste', keys: 'Ctrl V', run: handlePaste, disabled: !clipboard.current.length },
+    { label: 'Duplicate', keys: 'Ctrl D', run: handleDuplicateSelected, disabled: none },
+    { label: 'Group', keys: 'Ctrl G', run: handleGroupSelected, disabled: selectedIds.length < 2, divider: true },
+    { label: 'Ungroup', keys: 'Ctrl Shift G', run: handleUngroupSelected, disabled: !elements.some((el) => selectedIds.includes(el.id) && el.groupId) },
+    { label: 'Bring to front', keys: 'Ctrl ]', run: () => change((prev) => reorder(prev, selectedIds, 'front')), disabled: none, divider: true },
+    { label: 'Send to back', keys: 'Ctrl [', run: () => change((prev) => reorder(prev, selectedIds, 'back')), disabled: none },
+    { label: allLocked ? 'Unlock' : 'Lock', keys: 'Ctrl Shift L', run: handleToggleLock, disabled: none },
+    { label: 'Select all', keys: 'Ctrl A', run: () => setSelectedIds(elements.map((el) => el.id)), disabled: !elements.length, divider: true },
+    { label: 'Delete', keys: 'Del', run: handleDeleteSelected, disabled: none },
+  ];
+
   const currentDrawing: Drawing = { ...initial, title, elements };
+  const showInspector =
+    selectedIds.length > 0 || !['select', 'pan', 'eraser', 'image', 'laser', 'frame'].includes(activeTool);
 
   return (
-    <div className="w-screen h-dvh overflow-hidden bg-[var(--color-paper)] text-[var(--color-ink)] font-sans relative select-none">
-      {/* Top Header Bar Container */}
-      <header className="fixed top-4 inset-x-0 z-40 pointer-events-none select-none">
-        <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2">
-          <div className="pointer-events-auto">
-            <HeaderLeft
-              title={title}
-              onTitleChange={setTitle}
-              canUndo={historyStep > 0}
-              canRedo={historyStep < history.length - 1}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
-            />
-          </div>
+    <div data-drawing={initial.id} onContextMenu={openMenu} className="w-screen h-dvh overflow-hidden bg-[var(--color-paper)] text-[var(--color-ink)] font-sans relative select-none">
+      <EditorTopBar
+        title={title}
+        onTitleChange={setTitle}
+        saveStatus={saveStatus}
+        onRetry={save}
+        onOpenExport={() => setIsExportOpen(true)}
+      >
+        <BoardTools
+          onStamp={stamp}
+          onFind={() => setFinding(true)}
+          mapOpen={showMap}
+          onToggleMap={() => setShowMap((on) => !on)}
+          onPresent={() => {
+            setSelectedIds([]);
+            setActiveTool('laser');
+            setPresenting(true);
+          }}
+        />
+      </EditorTopBar>
 
-          <div className="pointer-events-auto ml-auto">
-            <HeaderRight
-              saveStatus={saveStatus}
-              onRetry={save}
-              onOpenExport={() => setIsExportOpen(true)}
-            />
-          </div>
-        </div>
-      </header>
+      {finding && <FindBar elements={elements} onPick={reveal} onClose={() => setFinding(false)} />}
+      {showMap && <Minimap elements={elements} viewport={viewport} setViewport={setViewport} />}
+      {presenting && (
+        <Presentation
+          elements={elements}
+          setViewport={setViewport}
+          onExit={() => {
+            setPresenting(false);
+            setActiveTool('select');
+          }}
+        />
+      )}
 
-      {/* Contextual Properties Inspector Container */}
-      <div className="fixed top-20 max-sm:top-auto max-sm:bottom-36 inset-x-0 z-40 pointer-events-none select-none">
-        <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex">
-          <div className="pointer-events-auto max-sm:w-full max-sm:max-h-[38vh] max-sm:overflow-y-auto max-sm:*:w-full">
+      {/* Inspector: only while there is something to style */}
+      {showInspector && (
+        <div className="fixed z-40 pointer-events-none max-md:inset-x-2 max-md:bottom-32 max-md:h-[38vh] max-md:items-end md:right-3 md:top-[4.25rem] md:bottom-20 md:items-start flex justify-end">
+          <div className="pointer-events-auto flex max-h-full max-md:w-full">
             <PropertiesPanel
               selectedElements={selectedElements}
               strokeColor={strokeColor}
               setStrokeColor={(c) => {
                 setStrokeColor(c);
-                if (selectedIds.length > 0) {
-                  setElements((prev) =>
-                    prev.map((el) => (selectedIds.includes(el.id) ? { ...el, stroke: c } : el))
-                  );
-                  commitHistory();
-                }
+                handleUpdateSelectedElement({ stroke: c });
               }}
               fillColor={fillColor}
               setFillColor={(c) => {
                 setFillColor(c);
-                if (selectedIds.length > 0) {
-                  setElements((prev) =>
-                    prev.map((el) => (selectedIds.includes(el.id) ? { ...el, fill: c } : el))
-                  );
-                  commitHistory();
-                }
+                handleUpdateSelectedElement({ fill: c });
               }}
               strokeWidth={strokeWidth}
               setStrokeWidth={(w) => {
                 setStrokeWidth(w);
-                if (selectedIds.length > 0) {
-                  setElements((prev) =>
-                    prev.map((el) => (selectedIds.includes(el.id) ? { ...el, strokeWidth: w } : el))
-                  );
-                  commitHistory();
-                }
+                handleUpdateSelectedElement({ strokeWidth: w });
               }}
               opacity={opacity}
               setOpacity={(op) => {
                 setOpacity(op);
-                if (selectedIds.length > 0) {
-                  setElements((prev) =>
-                    prev.map((el) => (selectedIds.includes(el.id) ? { ...el, opacity: op } : el))
-                  );
-                  commitHistory();
-                }
+                handleUpdateSelectedElement({ opacity: op });
               }}
               onDeleteSelected={handleDeleteSelected}
               onDuplicateSelected={handleDuplicateSelected}
@@ -406,27 +548,44 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
               onUpdateElementProperties={handleUpdateSelectedElement}
               canGroup={canGroup}
               canUngroup={canUngroup}
-            />
+            >
+              <ArrangeControls
+                lineStyle={lineStyle}
+                onLineStyle={(style) => {
+                  setLineStyle(style);
+                  handleUpdateSelectedElement({ dash: dashFor(style, strokeWidth) });
+                }}
+                count={selectedIds.length}
+                locked={allLocked}
+                onOrder={(to) => change((prev) => reorder(prev, selectedIds, to))}
+                onLock={handleToggleLock}
+                onAlign={(to) => change((prev) => align(prev, selectedIds, to))}
+                onDistribute={(axis) => change((prev) => distribute(prev, selectedIds, axis))}
+              />
+            </PropertiesPanel>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Bottom Center: Floating Tool Dock */}
       <Toolbar
         activeTool={activeTool}
         setActiveTool={setActiveTool}
         onImageUpload={handleImageUpload}
       />
 
-      {/* Bottom Right: Zoom & Viewport Controls Container */}
-      <div className="fixed bottom-6 max-sm:bottom-20 inset-x-0 z-40 pointer-events-none select-none">
-        <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex justify-end">
-          <div className="pointer-events-auto">
-            <BottomControls
-              viewport={viewport}
-              setViewport={setViewport}
-            />
-          </div>
+      <div className="fixed z-40 pointer-events-none max-md:inset-x-0 max-md:bottom-[4.5rem] md:right-3 md:bottom-3 flex justify-center">
+        <div className="pointer-events-auto">
+          <BottomControls
+            viewport={viewport}
+            setViewport={setViewport}
+            snap={snap}
+            onToggleSnap={() => setSnap((on) => !on)}
+            canUndo={historyStep > 0}
+            canRedo={historyStep < history.length - 1}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onFit={() => setViewport(fitViewport(elements, window.innerWidth, window.innerHeight))}
+          />
         </div>
       </div>
 
@@ -442,11 +601,15 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
         fillColor={fillColor}
         strokeWidth={strokeWidth}
         opacity={opacity}
+        dash={dashFor(lineStyle, strokeWidth)}
+        snap={snap}
         viewport={viewport}
         setViewport={setViewport}
         onCommitHistory={commitHistory}
         stageRef={stageRef}
       />
+
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
 
       {/* Dialog Modals */}
       <ExportModal

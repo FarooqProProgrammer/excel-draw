@@ -1,3 +1,6 @@
 allowBuilds:
   '@firebase/util': true
   protobufjs: true
+
+minimumReleaseAgeExclude:
+  - '@tanstack/query-core'

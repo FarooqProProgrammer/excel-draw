@@ -1,116 +1,85 @@
-/* Hallmark · macrostructure: Workbench · genre: modern-minimal · theme: Slate-Indigo · tone: soft · anchor hue: 265 */
+/* Design tokens: cool paper, ink and one marker-blue accent. */
 :root {
-  /* Surfaces & Paper (Light) */
-  --color-paper: oklch(97.5% 0.006 265);
-  --color-paper-2: oklch(95% 0.006 265);
-  --color-card: oklch(99.2% 0.004 265);
+  --color-paper: oklch(98.8% 0 0);
+  --color-paper-2: oklch(96% 0.002 260);
+  --color-card: oklch(100% 0 0);
   --color-card-elevated: oklch(100% 0 0);
-  
-  /* Hairline Rules & Borders */
-  --color-rule: oklch(89.5% 0.006 265);
-  --color-rule-subtle: oklch(92.5% 0.006 265);
-  --color-border: oklch(88% 0.006 265);
-  
-  /* Text & Inks */
-  --color-ink: oklch(18% 0.006 265);
-  --color-neutral: oklch(50% 0.006 265);
-  --color-muted: oklch(64% 0.006 265);
-  
-  /* Accent & Interactive (Indigo, <=3% viewport occupancy) */
-  --color-accent: oklch(62% 0.18 275);
-  --color-accent-hover: oklch(58% 0.19 275);
-  --color-accent-subtle: oklch(94.5% 0.035 275);
-  --color-focus: oklch(65% 0.18 275);
 
-  /* Status Colors */
-  --color-success: oklch(60% 0.15 145);
-  --color-success-bg: oklch(96% 0.03 145);
-  --color-danger: oklch(58% 0.20 25);
-  --color-danger-bg: oklch(96% 0.03 25);
-  
-  /* Typography */
-  --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
-  
-  /* 4pt Spacing Scale */
-  --space-2xs: 0.25rem; /* 4px */
-  --space-xs:  0.5rem;  /* 8px */
-  --space-sm:  0.75rem; /* 12px */
-  --space-md:  1rem;    /* 16px */
-  --space-lg:  1.5rem;  /* 24px */
-  --space-xl:  2rem;    /* 32px */
-  --space-2xl: 3rem;    /* 48px */
-  
-  /* Tactile Radii */
+  --color-rule: oklch(91.5% 0.003 260);
+  --color-rule-subtle: oklch(94% 0.002 260);
+  --color-border: oklch(91.5% 0.003 260);
+
+  --color-ink: oklch(20% 0.006 260);
+  --color-neutral: oklch(45% 0.008 260);
+  --color-muted: oklch(52% 0.008 260);
+
+  --color-accent: oklch(52% 0.17 258);
+  --color-accent-hover: oklch(46% 0.18 258);
+  --color-accent-subtle: oklch(94.5% 0.03 255);
+  --color-focus: oklch(60% 0.18 258);
+
+  --color-success: oklch(50% 0.12 150);
+  --color-success-bg: oklch(95.5% 0.035 150);
+  --color-danger: oklch(53% 0.19 27);
+  --color-danger-bg: oklch(96% 0.022 27);
+
   --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
   --radius-pill: 9999px;
-  
-  /* Microinteractions & Easings */
+
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-fast: 120ms;
   --dur-base: 200ms;
-  
-  /* Tactile Elevation Shadows */
-  --shadow-dock: 0 4px 20px -2px oklch(18% 0.006 265 / 0.08), 0 1px 3px 0 oklch(18% 0.006 265 / 0.04);
-  --shadow-popover: 0 12px 32px -4px oklch(18% 0.006 265 / 0.12), 0 2px 6px 0 oklch(18% 0.006 265 / 0.05);
+
+  --shadow-dock: 0 1px 2px oklch(22% 0.025 255 / 0.06), 0 6px 20px -8px oklch(22% 0.025 255 / 0.14);
+  --shadow-popover: 0 2px 6px oklch(22% 0.025 255 / 0.07), 0 18px 48px -16px oklch(22% 0.025 255 / 0.24);
 }
 
 .dark {
-  /* Surfaces & Paper (Dark) */
-  --color-paper: oklch(15% 0.006 265);
-  --color-paper-2: oklch(18% 0.006 265);
-  --color-card: oklch(21% 0.006 265);
-  --color-card-elevated: oklch(24% 0.006 265);
-  
-  /* Hairline Rules & Borders */
-  --color-rule: oklch(28% 0.006 265);
-  --color-rule-subtle: oklch(24% 0.006 265);
-  --color-border: oklch(30% 0.006 265);
-  
-  /* Text & Inks */
-  --color-ink: oklch(94% 0.006 265);
-  --color-neutral: oklch(72% 0.006 265);
-  --color-muted: oklch(54% 0.006 265);
-  
-  /* Accent & Interactive (Dark Mode) */
-  --color-accent: oklch(68% 0.17 275);
-  --color-accent-hover: oklch(72% 0.17 275);
-  --color-accent-subtle: oklch(24% 0.05 275);
-  --color-focus: oklch(72% 0.17 275);
+  --color-paper: oklch(15.5% 0.003 260);
+  --color-paper-2: oklch(24% 0.004 260);
+  --color-card: oklch(19% 0.004 260);
+  --color-card-elevated: oklch(22% 0.004 260);
 
-  /* Status Colors */
-  --color-success: oklch(70% 0.15 145);
-  --color-success-bg: oklch(22% 0.05 145);
-  --color-danger: oklch(68% 0.18 25);
-  --color-danger-bg: oklch(22% 0.05 25);
+  --color-rule: oklch(27% 0.004 260);
+  --color-rule-subtle: oklch(23% 0.004 260);
+  --color-border: oklch(27% 0.004 260);
 
-  --shadow-dock: 0 4px 24px -2px oklch(0 0 0 / 0.4), 0 1px 3px 0 oklch(0 0 0 / 0.3);
-  --shadow-popover: 0 14px 40px -4px oklch(0 0 0 / 0.5), 0 2px 6px 0 oklch(0 0 0 / 0.3);
+  --color-ink: oklch(95% 0.002 260);
+  --color-neutral: oklch(73% 0.006 260);
+  --color-muted: oklch(66% 0.008 260);
+
+  --color-accent: oklch(70% 0.13 255);
+  --color-accent-hover: oklch(79% 0.12 255);
+  --color-accent-subtle: oklch(27% 0.045 258);
+  --color-focus: oklch(72% 0.14 255);
+
+  --color-success: oklch(76% 0.13 150);
+  --color-success-bg: oklch(27% 0.05 150);
+  --color-danger: oklch(72% 0.16 27);
+  --color-danger-bg: oklch(27% 0.06 27);
+
+  --shadow-dock: 0 1px 2px oklch(0% 0 0 / 0.35), 0 8px 24px -8px oklch(0% 0 0 / 0.5);
+  --shadow-popover: 0 2px 6px oklch(0% 0 0 / 0.4), 0 20px 50px -16px oklch(0% 0 0 / 0.65);
 }
 
 /* The drawing surface stays light in dark mode, so ink and exports look the same. */
 .canvas-surface {
-  --color-paper: oklch(97.5% 0.006 265);
-  --color-paper-2: oklch(95% 0.006 265);
-  --color-card: oklch(99.2% 0.004 265);
+  --color-paper: oklch(98.8% 0 0);
+  --color-paper-2: oklch(96% 0.002 260);
+  --color-card: oklch(100% 0 0);
   --color-card-elevated: oklch(100% 0 0);
-  --color-rule: oklch(89.5% 0.006 265);
-  --color-rule-subtle: oklch(92.5% 0.006 265);
-  --color-border: oklch(88% 0.006 265);
-  --color-ink: oklch(18% 0.006 265);
-  --color-neutral: oklch(50% 0.006 265);
-  --color-muted: oklch(64% 0.006 265);
-  --color-accent: oklch(62% 0.18 275);
-  --color-accent-hover: oklch(58% 0.19 275);
-  --color-accent-subtle: oklch(94.5% 0.035 275);
-  --color-focus: oklch(65% 0.18 275);
-  --color-success: oklch(60% 0.15 145);
-  --color-success-bg: oklch(96% 0.03 145);
-  --color-danger: oklch(58% 0.20 25);
-  --color-danger-bg: oklch(96% 0.03 25);
+  --color-rule: oklch(91.5% 0.003 260);
+  --color-rule-subtle: oklch(94% 0.002 260);
+  --color-border: oklch(91.5% 0.003 260);
+  --color-ink: oklch(20% 0.006 260);
+  --color-neutral: oklch(45% 0.008 260);
+  --color-muted: oklch(52% 0.008 260);
+  --color-accent: oklch(52% 0.17 258);
+  --color-accent-hover: oklch(46% 0.18 258);
+  --color-accent-subtle: oklch(94.5% 0.03 255);
+  --color-focus: oklch(60% 0.18 258);
+  --color-success: oklch(50% 0.12 150);
+  --color-success-bg: oklch(95.5% 0.035 150);
+  --color-danger: oklch(53% 0.19 27);
+  --color-danger-bg: oklch(96% 0.022 27);
 }

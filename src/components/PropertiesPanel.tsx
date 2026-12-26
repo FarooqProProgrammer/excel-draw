@@ -37,6 +37,7 @@ interface PropertiesPanelProps {
   onUpdateElementProperties?: (patch: Partial<CanvasElement>) => void;
   canGroup: boolean;
   canUngroup: boolean;
+  children?: React.ReactNode;
 }
 
 const STROKE_PALETTE = [
@@ -74,6 +75,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onUpdateElementProperties,
   canGroup,
   canUngroup,
+  children,
 }) => {
   const count = selectedElements.length;
   const isAllSameGroup =
@@ -151,7 +153,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   return (
     <aside 
       aria-label="Shape Inspector" 
-      className="p-4 rounded-2xl hallmark-dock flex flex-col gap-3.5 text-xs w-72 select-none shadow-dock animate-in fade-in slide-in-from-left-2 duration-150"
+      className="dock p-4 rounded-xl flex flex-col gap-3.5 text-xs w-full md:w-64 max-h-full overflow-y-auto select-none animate-in fade-in duration-150"
     >
       {/* Selection Header */}
       {count > 0 && (
@@ -183,8 +185,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       {/* Typography Options (Shown when text or sticky note is selected) */}
       {textElement && (
         <div className="flex flex-col gap-2.5 pb-2.5 border-b border-[var(--color-rule)]">
-          <label className="text-[10px] font-semibold text-[var(--color-muted)] uppercase tracking-wider block">
-            Typography & Style
+          <label className="text-xs font-semibold text-[var(--color-ink)] block">
+            Text style
           </label>
 
           {/* Heading Style Presets */}
@@ -396,15 +398,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
       {/* Stroke Color */}
       <div>
-        <label className="text-[10px] font-semibold text-[var(--color-muted)] uppercase tracking-wider block mb-2">
-          Stroke / Color
+        <label className="text-xs font-semibold text-[var(--color-ink)] block mb-2">
+          Ink colour
         </label>
         <div className="flex items-center gap-1.5 flex-wrap">
           {STROKE_PALETTE.map((c) => (
             <button
               key={c.hex}
               onClick={() => setStrokeColor(c.hex)}
-              className={`w-5 h-5 rounded-full border transition-transform ${
+              className={`w-6 h-6 rounded-full border transition-transform ${
                 strokeColor === c.hex 
                   ? 'scale-115 ring-2 ring-[var(--color-focus)] shadow-xs' 
                   : 'hover:scale-110'
@@ -419,7 +421,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
       {/* Fill Color */}
       <div>
-        <label className="text-[10px] font-semibold text-[var(--color-muted)] uppercase tracking-wider block mb-2">
+        <label className="text-xs font-semibold text-[var(--color-ink)] block mb-2">
           Fill
         </label>
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -427,7 +429,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             <button
               key={c.hex}
               onClick={() => setFillColor(c.hex)}
-              className={`w-5 h-5 rounded-full border transition-transform relative ${
+              className={`w-6 h-6 rounded-full border transition-transform relative ${
                 fillColor === c.hex 
                   ? 'scale-115 ring-2 ring-[var(--color-focus)] shadow-xs' 
                   : 'hover:scale-110'
@@ -449,10 +451,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         </div>
       </div>
 
-      {/* Stroke Width */}
+      {/* Line width */}
       <div>
-        <label className="text-[10px] font-semibold text-[var(--color-muted)] uppercase tracking-wider block mb-2">
-          Stroke Width
+        <label className="text-xs font-semibold text-[var(--color-ink)] block mb-2">
+          Line width
         </label>
         <div className="flex items-center gap-1.5">
           {[2, 4, 8].map((w) => (
@@ -477,12 +479,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         </div>
       </div>
 
+      {children}
+
       {/* Duplicate / Delete Actions */}
       {count > 0 && (
         <div className="pt-2 border-t border-[var(--color-rule)] flex items-center justify-between">
           <button
             onClick={onDuplicateSelected}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-lg hallmark-btn-subtle font-medium text-[11px]"
+            className="flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-[var(--color-paper-2)] font-medium text-[11px]"
             title={`Duplicate ${count > 1 ? `${count} layers` : 'layer'} (Ctrl+D)`}
           >
             <Copy className="w-3.5 h-3.5" strokeWidth={1.8} /> 

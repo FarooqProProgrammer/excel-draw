@@ -73,7 +73,7 @@ export const TextFormattingBar: React.FC<TextFormattingProps> = ({
 
   return (
     <div 
-      className="hallmark-dock flex items-center gap-1.5 p-1.5 rounded-xl text-xs shadow-dock select-none animate-in fade-in slide-in-from-bottom-2 duration-150 border border-[var(--color-rule)] bg-[var(--color-card)] backdrop-blur-md"
+      className="dock flex items-center gap-1.5 p-1.5 rounded-xl text-xs shadow-dock select-none animate-in fade-in slide-in-from-bottom-2 duration-150 border border-[var(--color-rule)] bg-[var(--color-card)] backdrop-blur-md"
       onMouseDown={(e) => e.stopPropagation()} // Prevent losing focus in textarea
     >
       {/* Heading Styles */}

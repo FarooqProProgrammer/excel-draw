@@ -7,7 +7,7 @@ export function AccountButton() {
   if (!isLoaded) return <span className="w-8 h-8" />;
   if (userId) return <UserButton />;
   return (
-    <Link to="/sign-in" className="px-3 py-1.5 rounded-xl border border-[var(--color-rule)] text-xs font-medium hallmark-btn-subtle">
+    <Link to="/sign-in" className="btn btn-sm btn-secondary">
       Sign in
     </Link>
   );

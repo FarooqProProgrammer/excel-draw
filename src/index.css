@@ -1,15 +1,15 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/public-sans";
 @import "../tokens.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+    --font-sans: 'Public Sans Variable', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -58,19 +58,19 @@
     --secondary-foreground: var(--color-ink);
     --muted: var(--color-paper-2);
     --muted-foreground: var(--color-muted);
-    --accent: var(--color-accent-subtle);
-    --accent-foreground: var(--color-accent);
+    --accent: var(--color-paper-2);
+    --accent-foreground: var(--color-ink);
     --destructive: var(--color-danger);
     --border: var(--color-rule);
     --input: var(--color-rule);
     --ring: var(--color-focus);
     --radius: 0.625rem;
-    --sidebar: var(--color-paper-2);
+    --sidebar: var(--color-card);
     --sidebar-foreground: var(--color-ink);
     --sidebar-primary: var(--color-accent);
     --sidebar-primary-foreground: oklch(98% 0.005 48);
-    --sidebar-accent: var(--color-accent-subtle);
-    --sidebar-accent-foreground: var(--color-accent);
+    --sidebar-accent: var(--color-paper-2);
+    --sidebar-accent-foreground: var(--color-ink);
     --sidebar-border: var(--color-rule);
     --sidebar-ring: var(--color-focus);
 }
@@ -88,18 +88,18 @@
     --secondary-foreground: var(--color-ink);
     --muted: var(--color-paper-2);
     --muted-foreground: var(--color-muted);
-    --accent: var(--color-accent-subtle);
-    --accent-foreground: var(--color-accent);
+    --accent: var(--color-paper-2);
+    --accent-foreground: var(--color-ink);
     --destructive: var(--color-danger);
     --border: var(--color-rule);
     --input: var(--color-rule);
     --ring: var(--color-focus);
-    --sidebar: var(--color-paper-2);
+    --sidebar: var(--color-card);
     --sidebar-foreground: var(--color-ink);
     --sidebar-primary: var(--color-accent);
     --sidebar-primary-foreground: oklch(15% 0.008 48);
-    --sidebar-accent: var(--color-accent-subtle);
-    --sidebar-accent-foreground: var(--color-accent);
+    --sidebar-accent: var(--color-paper-2);
+    --sidebar-accent-foreground: var(--color-ink);
     --sidebar-border: var(--color-rule);
     --sidebar-ring: var(--color-focus);
 }
@@ -113,46 +113,82 @@
   }
   html {
     @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
   }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
+  h1, h2, h3 { text-wrap: balance; }
+  button:not(:disabled) { cursor: pointer; }
 }
 
-/* Hallmark Tactile Microinteraction Primitives */
-.hallmark-dock {
-  background: var(--color-card);
-  border: 1px solid var(--color-rule);
-  box-shadow: var(--shadow-dock);
-}
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid transparent;
+    border-radius: 0.625rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    user-select: none;
+    transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), translate var(--dur-fast) var(--ease-out);
+  }
+  .btn:active { translate: 0 1px; }
+  .btn:disabled { opacity: 0.55; cursor: default; }
+  .btn-sm { min-height: 2rem; padding: 0.25rem 0.75rem; font-size: 0.8125rem; }
+  .btn-lg { min-height: 3rem; padding: 0.75rem 1.375rem; font-size: 1rem; border-radius: 0.75rem; }
+  .btn-primary { background: var(--color-accent); color: var(--primary-foreground); }
+  .btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); }
+  .btn-secondary { background: var(--color-card); border-color: var(--color-rule); color: var(--color-ink); }
+  .btn-secondary:hover:not(:disabled) { background: var(--color-paper-2); }
+  .btn-danger { background: var(--color-danger); color: var(--color-card); }
 
-.hallmark-btn-subtle {
-  transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out), color 120ms var(--ease-out);
-  color: var(--color-neutral);
-}
-.hallmark-btn-subtle:hover {
-  background-color: var(--color-paper-2);
-  color: var(--color-ink);
-  transform: translateY(-1px);
-}
-.hallmark-btn-subtle:active {
-  transform: translateY(1px) scale(0.97);
-}
-.hallmark-btn-subtle:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 1px;
-}
+  .icon-btn {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.5rem;
+    color: var(--color-neutral);
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .icon-btn:hover:not(:disabled) { background: var(--color-paper-2); color: var(--color-ink); }
+  .icon-btn:disabled { opacity: 0.3; cursor: default; }
+  .icon-btn[aria-pressed='true'] { background: var(--color-accent); color: var(--primary-foreground); }
 
-.hallmark-btn-primary {
-  transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
-  background-color: var(--color-accent);
-  color: #ffffff;
-}
-.hallmark-btn-primary:hover {
-  background-color: var(--color-accent-hover);
-  transform: translateY(-1px);
-}
-.hallmark-btn-primary:active {
-  transform: translateY(1px) scale(0.97);
-}
-.hallmark-btn-primary:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
+  :is(.btn, .icon-btn, .link):focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  .link { color: var(--color-accent); text-underline-offset: 3px; text-decoration: underline; border-radius: 2px; }
+
+  .input {
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-rule);
+    border-radius: 0.625rem;
+    background: var(--color-card);
+    color: var(--color-ink);
+    font-size: 1rem;
+  }
+  .input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 0; }
+
+  .dock {
+    background: var(--color-card);
+    border: 1px solid var(--color-rule);
+    box-shadow: var(--shadow-dock);
+  }
+  .dot-grid {
+    background-color: var(--color-card);
+    background-image: radial-gradient(circle, oklch(80% 0.016 255) 1.3px, transparent 1.3px);
+    background-size: 22px 22px;
+  }
 }
