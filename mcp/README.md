@@ -1,9 +1,9 @@
-# ExcelDraw MCP server
+# Plotnook MCP server
 
-Lets an MCP client (Claude Code, Claude Desktop and others) work in ExcelDraw: manage
+Lets an MCP client (Claude Code, Claude Desktop and others) work in Plotnook: manage
 drawings, draw and edit elements, arrange, undo, present, switch theme and export.
 
-It does not talk to the database. Commands run inside an ExcelDraw browser tab that you
+It does not talk to the database. Commands run inside an Plotnook browser tab that you
 pair with it, so they use your own session (signed in or guest) and the same access rules
 as clicking in the app. No secret keys are needed.
 

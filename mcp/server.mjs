@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * ExcelDraw MCP server (stdio). Commands are carried out by an ExcelDraw tab that
+ * Plotnook MCP server (stdio). Commands are carried out by an Plotnook tab that
  * was opened with the pairing link, so they use that person's session and rules.
  *
  * Env: EXCELDRAW_APP_URL (default http://localhost:5173), EXCELDRAW_MCP_PORT (7823),
@@ -50,11 +50,11 @@ const wss = new WebSocketServer({
 });
 wss.on('error', (error) => {
   listenError = error.message;
-  console.error('ExcelDraw MCP:', error.message);
+  console.error('Plotnook MCP:', error.message);
 });
 wss.on('connection', (socket) => {
   let trusted = false;
-  socket.on('error', (error) => console.error('ExcelDraw MCP:', error.message));
+  socket.on('error', (error) => console.error('Plotnook MCP:', error.message));
   socket.on('message', (raw) => {
     let message;
     try {
@@ -80,10 +80,10 @@ wss.on('connection', (socket) => {
 });
 
 async function call(method, params = {}) {
-  if (listenError) throw new Error(`Cannot listen on port ${port}: ${listenError}. Is another ExcelDraw MCP server running?`);
+  if (listenError) throw new Error(`Cannot listen on port ${port}: ${listenError}. Is another Plotnook MCP server running?`);
   // A tab that is already paired reconnects within a few seconds.
   for (let i = 0; i < 30 && !tab; i++) await new Promise((r) => setTimeout(r, 100));
-  if (!tab) throw new Error(`No ExcelDraw tab is connected. Ask the user to open this link in their browser, with the app running:\n${pairingLink}`);
+  if (!tab) throw new Error(`No Plotnook tab is connected. Ask the user to open this link in their browser, with the app running:\n${pairingLink}`);
   const id = ++nextId;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -188,6 +188,6 @@ tool('export_drawing', `Export the open drawing to a PNG or JSON file in ${expor
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
-console.error(`ExcelDraw MCP ready. Pair a tab: ${pairingLink}`);
+console.error(`Plotnook MCP ready. Pair a tab: ${pairingLink}`);
 // Stop with the client, so the port is freed.
 process.stdin.on('close', () => process.exit(0));

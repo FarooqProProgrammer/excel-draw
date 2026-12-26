@@ -1,23 +1,20 @@
-/* Design tokens: cool paper, ink and one marker-blue accent. */
+/* Design tokens: paper or near-black, with one ember accent. */
 :root {
-  --color-paper: oklch(98.8% 0 0);
-  --color-paper-2: oklch(96% 0.002 260);
+  --color-paper: oklch(100% 0 0);
+  --color-paper-2: oklch(95.8% 0.003 250);
   --color-card: oklch(100% 0 0);
   --color-card-elevated: oklch(100% 0 0);
-
-  --color-rule: oklch(91.5% 0.003 260);
-  --color-rule-subtle: oklch(94% 0.002 260);
-  --color-border: oklch(91.5% 0.003 260);
-
-  --color-ink: oklch(20% 0.006 260);
-  --color-neutral: oklch(45% 0.008 260);
-  --color-muted: oklch(52% 0.008 260);
-
-  --color-accent: oklch(52% 0.17 258);
-  --color-accent-hover: oklch(46% 0.18 258);
-  --color-accent-subtle: oklch(94.5% 0.03 255);
-  --color-focus: oklch(60% 0.18 258);
-
+  --color-rule: oklch(89% 0.004 250);
+  --color-rule-subtle: oklch(93% 0.003 250);
+  --color-border: oklch(89% 0.004 250);
+  --color-ink: oklch(18% 0.006 250);
+  --color-neutral: oklch(42% 0.008 250);
+  --color-muted: oklch(50% 0.008 250);
+  --color-accent: oklch(56% 0.19 38);
+  --color-accent-hover: oklch(49% 0.18 38);
+  --color-accent-subtle: oklch(94.5% 0.035 50);
+  --color-mark: oklch(74% 0.18 42);
+  --color-focus: oklch(58% 0.16 195);
   --color-success: oklch(50% 0.12 150);
   --color-success-bg: oklch(95.5% 0.035 150);
   --color-danger: oklch(53% 0.19 27);
@@ -25,34 +22,30 @@
 
   --radius-xs: 4px;
   --radius-pill: 9999px;
-
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-fast: 120ms;
   --dur-base: 200ms;
 
-  --shadow-dock: 0 1px 2px oklch(22% 0.025 255 / 0.06), 0 6px 20px -8px oklch(22% 0.025 255 / 0.14);
-  --shadow-popover: 0 2px 6px oklch(22% 0.025 255 / 0.07), 0 18px 48px -16px oklch(22% 0.025 255 / 0.24);
+  --shadow-dock: 0 1px 2px oklch(18% 0.01 250 / 0.08), 0 8px 24px -10px oklch(18% 0.01 250 / 0.18);
+  --shadow-popover: 0 2px 6px oklch(18% 0.01 250 / 0.07), 0 20px 50px -18px oklch(18% 0.01 250 / 0.28);
 }
 
 .dark {
-  --color-paper: oklch(15.5% 0.003 260);
-  --color-paper-2: oklch(24% 0.004 260);
-  --color-card: oklch(19% 0.004 260);
-  --color-card-elevated: oklch(22% 0.004 260);
-
-  --color-rule: oklch(27% 0.004 260);
-  --color-rule-subtle: oklch(23% 0.004 260);
-  --color-border: oklch(27% 0.004 260);
-
-  --color-ink: oklch(95% 0.002 260);
-  --color-neutral: oklch(73% 0.006 260);
-  --color-muted: oklch(66% 0.008 260);
-
-  --color-accent: oklch(70% 0.13 255);
-  --color-accent-hover: oklch(79% 0.12 255);
-  --color-accent-subtle: oklch(27% 0.045 258);
-  --color-focus: oklch(72% 0.14 255);
-
+  --color-paper: #07080b;
+  --color-paper-2: #151823;
+  --color-card: #0d0f15;
+  --color-card-elevated: #12141c;
+  --color-rule: #262a36;
+  --color-rule-subtle: #1c1f29;
+  --color-border: #262a36;
+  --color-ink: #f2eee8;
+  --color-neutral: #aeb2c0;
+  --color-muted: #8e93a3;
+  --color-accent: oklch(72% 0.19 40);
+  --color-accent-hover: oklch(80% 0.15 45);
+  --color-accent-subtle: oklch(28% 0.07 40);
+  --color-mark: oklch(74% 0.18 42);
+  --color-focus: oklch(85% 0.13 190);
   --color-success: oklch(76% 0.13 150);
   --color-success-bg: oklch(27% 0.05 150);
   --color-danger: oklch(72% 0.16 27);
@@ -64,20 +57,21 @@
 
 /* The drawing surface stays light in dark mode, so ink and exports look the same. */
 .canvas-surface {
-  --color-paper: oklch(98.8% 0 0);
-  --color-paper-2: oklch(96% 0.002 260);
+  --color-paper: oklch(100% 0 0);
+  --color-paper-2: oklch(95.8% 0.003 250);
   --color-card: oklch(100% 0 0);
   --color-card-elevated: oklch(100% 0 0);
-  --color-rule: oklch(91.5% 0.003 260);
-  --color-rule-subtle: oklch(94% 0.002 260);
-  --color-border: oklch(91.5% 0.003 260);
-  --color-ink: oklch(20% 0.006 260);
-  --color-neutral: oklch(45% 0.008 260);
-  --color-muted: oklch(52% 0.008 260);
-  --color-accent: oklch(52% 0.17 258);
-  --color-accent-hover: oklch(46% 0.18 258);
-  --color-accent-subtle: oklch(94.5% 0.03 255);
-  --color-focus: oklch(60% 0.18 258);
+  --color-rule: oklch(89% 0.004 250);
+  --color-rule-subtle: oklch(93% 0.003 250);
+  --color-border: oklch(89% 0.004 250);
+  --color-ink: oklch(18% 0.006 250);
+  --color-neutral: oklch(42% 0.008 250);
+  --color-muted: oklch(50% 0.008 250);
+  --color-accent: oklch(56% 0.19 38);
+  --color-accent-hover: oklch(49% 0.18 38);
+  --color-accent-subtle: oklch(94.5% 0.035 50);
+  --color-mark: oklch(74% 0.18 42);
+  --color-focus: oklch(58% 0.16 195);
   --color-success: oklch(50% 0.12 150);
   --color-success-bg: oklch(95.5% 0.035 150);
   --color-danger: oklch(53% 0.19 27);

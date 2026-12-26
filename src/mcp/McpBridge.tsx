@@ -24,7 +24,12 @@ export function McpBridge() {
   const changed = () => window.dispatchEvent(new Event('drawings-changed'));
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  function signedIn() {
+    if (!userId) throw new Error('Sign in in the paired browser tab first');
+  }
+
   async function find(id: string) {
+    signedIn();
     const found = await loadDrawing(id, store, backup);
     if (!found) throw new Error(`No drawing with id ${id}`);
     return found.drawing;
@@ -45,8 +50,9 @@ export function McpBridge() {
     return register('app', {
       get_status: () => ({ signedIn: Boolean(userId), openDrawingId: openId() ?? null, page: window.location.pathname }),
       list_drawings: async () =>
-        (await store.list()).map((d) => ({ id: d.id, title: d.title, updatedAt: new Date(d.updatedAt).toISOString() })),
+        (signedIn(), await store.list()).map((d) => ({ id: d.id, title: d.title, updatedAt: new Date(d.updatedAt).toISOString() })),
       create_drawing: async ({ title, template }) => {
+        signedIn();
         const chosen = template ? templates.find((t) => t.id === template) : undefined;
         if (template && !chosen) throw new Error(`Unknown template. Use one of: ${templates.map((t) => t.id).join(', ')}`);
         const elements = chosen?.build() ?? [];

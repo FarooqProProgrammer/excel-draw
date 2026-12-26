@@ -22,14 +22,14 @@ function AuthPage({ mode }: { mode: 'in' | 'up' }) {
         {!cloudConfigured ? (
           <div className="text-center">
             <h1 className="text-xl font-bold">Sign-in is not available yet</h1>
-            <p className="mt-2 text-[var(--color-neutral)]">You can still draw. Your work is saved in this browser.</p>
+            <p className="mt-2 text-[var(--color-neutral)]">Drawing needs an account, so please try again later.</p>
           </div>
         ) : mode === 'in' ? (
           <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" fallbackRedirectUrl="/dashboard" />
         ) : (
           <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" fallbackRedirectUrl="/dashboard" />
         )}
-        <Link to="/draw" className="link text-sm">Draw without an account</Link>
+        <Link to="/" className="link text-sm">Back to the home page</Link>
       </main>
     </div>
   );

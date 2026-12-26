@@ -58,6 +58,14 @@ function toElements(nodes: Node[]): CanvasElement[] {
   return [...arrows, ...shapes];
 }
 
+/** The same drawing in night colours, for this page only. The editor gets the originals. */
+function atNight(el: CanvasElement): CanvasElement {
+  if (el.type === 'arrow') return { ...el, stroke: '#ff7a45' };
+  if (el.type === 'rect') return { ...el, fill: '#171a24', stroke: '#5fe3d0' };
+  if (el.type === 'text') return { ...el, fill: '#f2eee8' };
+  return el;
+}
+
 /** A small working board: drag a card, or focus it and use the arrow keys. */
 export function LiveBoard({ onOpen, busy }: { onOpen: (elements: CanvasElement[]) => void; busy: boolean }) {
   const [nodes, setNodes] = useState(START);
@@ -85,8 +93,8 @@ export function LiveBoard({ onOpen, busy }: { onOpen: (elements: CanvasElement[]
 
   return (
     <figure className="m-0">
-      <div ref={board} className="canvas-surface relative dot-grid rounded-2xl border border-[var(--color-rule)] shadow-[var(--shadow-popover)] overflow-hidden" style={{ aspectRatio: `${W} / ${H}` }}>
-        <img src={boardImage(toElements(nodes), { x: 0, y: 0, width: W, height: H })} alt="A board with two sticky notes and two boxes joined by arrows" className="absolute inset-0 w-full h-full" draggable={false} />
+      <div ref={board} data-board className="ec-board relative rounded-3xl border border-[var(--color-rule)] overflow-hidden" style={{ aspectRatio: `${W} / ${H}` }}>
+        <img src={boardImage(toElements(nodes).map(atNight), { x: 0, y: 0, width: W, height: H })} alt="A board with two sticky notes and two boxes joined by arrows" className="absolute inset-0 w-full h-full" draggable={false} />
         {nodes.map((n) => (
           <button
             key={n.id}
@@ -111,7 +119,7 @@ export function LiveBoard({ onOpen, busy }: { onOpen: (elements: CanvasElement[]
         ))}
       </div>
       <figcaption className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--color-neutral)]">
-        <span>Sample board. Drag a card and the arrows follow.</span>
+        <span>Sample board. Drag a card to try it.</span>
         <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={() => onOpen(toElements(nodes))}>
           Open this in the editor
         </button>

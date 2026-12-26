@@ -1,0 +1,50 @@
+/* The landing page's display style: wide heavy type on near-black. */
+.ec-landing { background: var(--color-paper); color: var(--color-ink); overflow-x: clip; }
+.ec-wide { font-stretch: 125%; font-weight: 850; letter-spacing: -0.035em; line-height: 0.9; }
+.ec-label { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--color-muted); }
+
+.ec-letter { display: inline-block; transition: font-weight 0.25s var(--ease-out), color 0.25s var(--ease-out), translate 0.25s var(--ease-out); }
+.ec-name:hover .ec-letter { font-weight: 500; }
+.ec-name .ec-letter:hover { font-weight: 900; color: var(--color-accent); translate: 0 -0.04em; }
+
+/* Words light up as the statement scrolls through the window. */
+.ec-word { opacity: 1; }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .ec-word { animation: ec-light linear both; animation-timeline: view(); animation-range: entry 80% cover 48%; }
+  }
+}
+@keyframes ec-light { from { opacity: 0.14; } to { opacity: 1; } }
+
+.ec-row { position: relative; border-top: 1px solid var(--color-rule); }
+.ec-row:hover, .ec-row:focus-within { z-index: 2; }
+.ec-row .ec-peek { pointer-events: none; opacity: 0; scale: 0.92; rotate: -3deg; transition: opacity 0.35s var(--ease-out), scale 0.35s var(--ease-out); }
+.ec-row:hover .ec-peek, .ec-row:focus-within .ec-peek { opacity: 1; scale: 1; }
+.ec-row:hover .ec-row-title, .ec-row:focus-within .ec-row-title { color: var(--color-accent); translate: 0.15em 0; }
+.ec-row-title { display: block; transition: translate 0.4s var(--ease-out), color 0.2s; }
+
+.ec-tape { display: flex; width: max-content; animation: ec-run 36s linear infinite; }
+@keyframes ec-run { to { translate: -50% 0; } }
+.ec-outline { color: transparent; -webkit-text-stroke: 1px var(--color-muted); }
+@media (prefers-reduced-motion: reduce) { .ec-tape { animation: none; } }
+
+.ec-cursor { display: none; }
+@media (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .ec-cursor { display: block; }
+  .ec-dot, .ec-ring { position: fixed; top: 0; left: 0; z-index: 60; border-radius: 999px; pointer-events: none; translate: -50% -50%; }
+  .ec-dot { width: 6px; height: 6px; background: var(--color-ink); }
+  .ec-ring { width: 34px; height: 34px; border: 1px solid var(--color-accent); transition: width 0.2s, height 0.2s, background-color 0.2s; }
+  .ec-ring[data-over='true'] { width: 58px; height: 58px; background: oklch(72% 0.19 40 / 0.16); }
+}
+
+/* The hero board: dark glass with a faint grid, lit from the top. */
+.ec-board {
+  background-color: oklch(17% 0.015 270 / 0.82);
+  background-image:
+    radial-gradient(120% 80% at 50% 0%, oklch(72% 0.19 40 / 0.14), transparent 65%),
+    radial-gradient(circle, oklch(100% 0 0 / 0.13) 1.2px, transparent 1.2px);
+  background-size: 100% 100%, 22px 22px;
+  box-shadow: 0 30px 80px -30px oklch(72% 0.19 40 / 0.35), inset 0 1px 0 oklch(100% 0 0 / 0.08);
+  backdrop-filter: blur(6px);
+}
+.ec-ring[hidden] { display: none; }

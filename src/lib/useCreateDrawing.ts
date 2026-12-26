@@ -8,13 +8,14 @@ import { boardImage } from './board';
 
 /** Saves a new drawing, blank or from given elements, then opens it. */
 export function useCreateDrawing() {
-  const { isLoaded } = useSession();
+  const { isLoaded, userId } = useSession();
   const { store } = useStores();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function create(title?: string, elements?: CanvasElement[]) {
+    if (!userId) return navigate('/sign-up');
     setBusy(true);
     setError(null);
     try {
