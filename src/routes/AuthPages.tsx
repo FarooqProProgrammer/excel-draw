@@ -6,8 +6,8 @@ import { cloudConfigured } from '../config/env';
 function AuthPage({ mode }: { mode: 'in' | 'up' }) {
   if (!cloudConfigured) {
     return (
-      <Status title="Accounts are not set up yet">
-        <p>Add the values listed in .env.example to .env.local, then restart.</p>
+      <Status title="Sign-in is not available yet">
+        <p>You can still draw. Your work is saved in this browser.</p>
         <Link to="/draw" className="underline text-[var(--color-accent)]">Draw without an account</Link>
       </Status>
     );
