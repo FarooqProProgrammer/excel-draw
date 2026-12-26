@@ -331,7 +331,7 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
     <div className="w-screen h-dvh overflow-hidden bg-[var(--color-paper)] text-[var(--color-ink)] font-sans relative select-none">
       {/* Top Header Bar Container */}
       <header className="fixed top-4 inset-x-0 z-40 pointer-events-none select-none">
-        <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between">
+        <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2">
           <div className="pointer-events-auto">
             <HeaderLeft
               title={title}
@@ -343,7 +343,7 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
             />
           </div>
 
-          <div className="pointer-events-auto">
+          <div className="pointer-events-auto ml-auto">
             <HeaderRight
               saveStatus={saveStatus}
               onRetry={save}
