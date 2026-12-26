@@ -13,6 +13,7 @@ export function createAutosave(
   delayMs: number,
   onStatus: (status: SaveStatus) => void,
   backup?: DrawingStore,
+  prepare: (drawing: Drawing) => Drawing = (d) => d,
 ): Autosave {
   const pending = new Map<string, Drawing>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -22,7 +23,8 @@ export function createAutosave(
     const batch = [...pending.values()];
     pending.clear();
     let failed = false;
-    for (const drawing of batch) {
+    for (const queued of batch) {
+      const drawing = prepare(queued);
       try {
         await store.save(drawing);
         await backup?.remove(drawing.id);

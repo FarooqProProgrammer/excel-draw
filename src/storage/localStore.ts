@@ -80,3 +80,15 @@ export function createLocalStore(storage: Storage): DrawingStore {
     },
   };
 }
+
+/** A view of `storage` with every key prefixed, so separate stores cannot see each other. */
+export function namespaced(storage: Storage, prefix: string): Storage {
+  return {
+    get length() { return storage.length; },
+    clear: () => storage.clear(),
+    key: (i) => storage.key(i),
+    getItem: (k) => storage.getItem(prefix + k),
+    setItem: (k, v) => storage.setItem(prefix + k, v),
+    removeItem: (k) => storage.removeItem(prefix + k),
+  };
+}

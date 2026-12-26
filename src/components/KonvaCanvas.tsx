@@ -1253,7 +1253,7 @@ export const KonvaCanvas = ({
   };
 
   return (
-    <div className="w-full h-full relative bg-[var(--color-paper)] overflow-hidden select-none">
+    <div className="canvas-surface touch-none w-full h-full relative bg-[var(--color-paper)] overflow-hidden select-none">
       {/* Background Dot Grid */}
       <div 
         className="absolute inset-0 pointer-events-none opacity-60 dark:opacity-30"
@@ -1650,7 +1650,7 @@ export const KonvaCanvas = ({
                     x={cp.x}
                     y={cp.y}
                     radius={16 / viewport.scale}
-                    stroke="#ea580c"
+                    stroke="#4f46e5"
                     strokeWidth={2 / viewport.scale}
                     dash={[4 / viewport.scale, 3 / viewport.scale]}
                     opacity={0.85}
@@ -1662,7 +1662,7 @@ export const KonvaCanvas = ({
                   x={cp.x}
                   y={cp.y}
                   radius={(isActive ? 7 : 5) / viewport.scale}
-                  fill={isActive ? '#ea580c' : '#f97316'}
+                  fill={isActive ? '#4f46e5' : '#6366f1'}
                   stroke="#ffffff"
                   strokeWidth={2 / viewport.scale}
                   shadowColor="rgba(0,0,0,0.35)"
@@ -1699,7 +1699,7 @@ export const KonvaCanvas = ({
               width={Math.abs(selectionBox.currentX - selectionBox.startX)}
               height={Math.abs(selectionBox.currentY - selectionBox.startY)}
               fill="rgba(194, 65, 12, 0.08)"
-              stroke="#c2410c"
+              stroke="#4338ca"
               strokeWidth={1 / viewport.scale}
               dash={[4 / viewport.scale, 4 / viewport.scale]}
               listening={false}
@@ -1709,10 +1709,10 @@ export const KonvaCanvas = ({
           {/* Transformer for Selection tool */}
           <Transformer
             ref={transformerRef}
-            borderStroke="#c2410c"
+            borderStroke="#4338ca"
             borderStrokeWidth={1.5}
             borderDash={[4, 4]}
-            anchorStroke="#c2410c"
+            anchorStroke="#4338ca"
             anchorFill="#ffffff"
             anchorSize={8}
             anchorCornerRadius={2}

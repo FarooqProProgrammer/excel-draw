@@ -6,21 +6,16 @@ import React, { useState } from 'react';
 import { 
   X, 
   Share2, 
-  Copy, 
-  Check, 
   Image as ImageIcon, 
-  CloudUpload,
-  FileJson,
-  Loader2
+  FileJson
 } from 'lucide-react';
-import { saveDrawingToGoogleDrive } from '../services/googleDriveService';
-import type { ExcalidrawFileData } from '../types/drawing';
+import type { Drawing } from '../storage/types';
 
 interface ExportModalProps {
   isOpen: boolean;
   onClose: () => void;
   stageRef: React.RefObject<any>;
-  currentDrawing: ExcalidrawFileData;
+  currentDrawing: Drawing;
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -30,8 +25,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   currentDrawing,
 }) => {
   const [exportScale, setExportScale] = useState<number>(2);
-  const [copied, setCopied] = useState<boolean>(false);
-  const [savingToDrive, setSavingToDrive] = useState<boolean>(false);
   const [statusText, setStatusText] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   if (!isOpen) return null;
@@ -70,26 +63,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   };
 
-  const handleSaveToDrive = async () => {
-    setSavingToDrive(true);
-    setStatusText(null);
-    try {
-      await saveDrawingToGoogleDrive(currentDrawing);
-      setStatusText({ type: 'success', message: 'Saved to your Google Drive.' });
-    } catch (err: any) {
-      setStatusText({ type: 'error', message: err.message || 'Google Drive backup failed.' });
-    } finally {
-      setSavingToDrive(false);
-    }
-  };
-
-  const handleCopyLink = () => {
-    const url = window.location.href;
-    navigator.clipboard.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   return (
     <div 
       role="dialog"
@@ -106,9 +79,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
             <div>
               <h3 id="export-modal-title" className="font-semibold text-[var(--color-ink)] text-sm tracking-tight">
-                Export Whiteboard
+                Export drawing
               </h3>
-              <p className="text-[11px] text-[var(--color-muted)]">Download an image or backup to cloud</p>
+              <p className="text-[11px] text-[var(--color-muted)]">Download an image or a file</p>
             </div>
           </div>
           <button
@@ -190,25 +163,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </button>
           </div>
 
-          {/* Cloud Actions */}
-          <div className="pt-2 space-y-2">
-            <button
-              onClick={handleSaveToDrive}
-              disabled={savingToDrive}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 hallmark-btn-primary rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50"
-            >
-              {savingToDrive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
-              <span>{savingToDrive ? 'Uploading to Drive…' : 'Save Copy to Google Drive'}</span>
-            </button>
-
-            <button
-              onClick={handleCopyLink}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:bg-[var(--color-rule-subtle)] text-[var(--color-ink)] font-medium text-xs transition"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-[var(--color-success)]" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Link Copied to Clipboard' : 'Copy Share Link'}</span>
-            </button>
-          </div>
         </div>
       </div>
     </div>

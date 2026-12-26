@@ -3,7 +3,8 @@
  * contrast: pass (48)
  */
 import React, { useState } from 'react';
-import { PenTool, Undo2, Redo2, Plus, Edit2, Check } from 'lucide-react';
+import { ArrowLeft, Undo2, Redo2, Edit2, Check } from 'lucide-react';
+import { Link } from 'react-router';
 
 interface HeaderLeftProps {
   title: string;
@@ -12,7 +13,6 @@ interface HeaderLeftProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  onNewDrawing: () => void;
 }
 
 export const HeaderLeft: React.FC<HeaderLeftProps> = ({
@@ -22,7 +22,6 @@ export const HeaderLeft: React.FC<HeaderLeftProps> = ({
   canRedo,
   onUndo,
   onRedo,
-  onNewDrawing,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [tempTitle, setTempTitle] = useState(title);
@@ -40,16 +39,9 @@ export const HeaderLeft: React.FC<HeaderLeftProps> = ({
     <div className="flex items-center gap-2 select-none">
       {/* Brand & New Canvas Action */}
       <div className="flex items-center gap-1.5 p-1 rounded-2xl hallmark-dock">
-        <button
-          onClick={onNewDrawing}
-          className="flex items-center gap-2 px-3 py-1.5 hallmark-btn-primary rounded-xl text-xs font-medium tracking-tight shadow-xs"
-          title="Create New Blank Canvas"
-          aria-label="New Drawing"
-        >
-          <PenTool className="w-3.5 h-3.5" strokeWidth={2} />
-          <span className="font-semibold hidden sm:inline">ExcelDraw</span>
-          <Plus className="w-3 h-3 opacity-70 hidden sm:inline" />
-        </button>
+        <Link to="/dashboard" className="p-2 rounded-xl hallmark-btn-subtle" aria-label="Back to your drawings" title="Your drawings">
+          <ArrowLeft className="w-3.5 h-3.5" />
+        </Link>
 
         <div className="h-4 w-px bg-[var(--color-rule)] my-auto mx-0.5" aria-hidden="true" />
 
@@ -85,7 +77,7 @@ export const HeaderLeft: React.FC<HeaderLeftProps> = ({
               setTempTitle(title);
               setIsEditing(true);
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)] rounded-xl transition max-w-[180px] group"
+            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)] rounded-xl transition max-w-[180px] max-sm:max-w-[80px] group"
             title="Click to rename sketch"
           >
             <span className="truncate">{title || 'Untitled Sketch'}</span>

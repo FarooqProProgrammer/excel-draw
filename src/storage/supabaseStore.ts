@@ -37,6 +37,8 @@ export function createSupabaseStore(
       return data.map((r) => fromRow({ ...r, elements: [] }));
     },
     async get(id) {
+      // The column is a uuid; anything else can't exist and would be a query error.
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
       const { data, error } = await table().select('*').eq('id', id).maybeSingle();
       if (error) throw new Error(error.message);
       return data ? fromRow(data as Row) : null;

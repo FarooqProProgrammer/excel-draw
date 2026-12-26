@@ -1,35 +1,28 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
-import { auth, isFirebaseConfigured } from './config/firebase';
-import { KonvaCanvas } from './components/KonvaCanvas';
-import { HeaderLeft } from './components/HeaderLeft';
-import { Toolbar } from './components/Toolbar';
-import { PropertiesPanel } from './components/PropertiesPanel';
-import { HeaderRight } from './components/HeaderRight';
-import { BottomControls } from './components/BottomControls';
-import { AuthModal } from './components/AuthModal';
-import { MyDrawingsModal } from './components/MyDrawingsModal';
-import { GoogleDriveModal } from './components/GoogleDriveModal';
-import { ExportModal } from './components/ExportModal';
-import { 
-  saveDrawingToCloud, 
-  loadDrawingFromCloud, 
-  getUserDrawingsFromCloud, 
-  deleteDrawingFromCloud 
-} from './services/firebaseStorage';
-import { isGoogleDriveConnected } from './services/googleDriveService';
-import type { ExcalidrawFileData, DrawingMetadata, UserProfile } from './types/drawing';
-import type { CanvasElement, ToolType, CanvasViewport } from './types/canvas';
+import type Konva from 'konva';
+import { KonvaCanvas } from '../components/KonvaCanvas';
+import { HeaderLeft } from '../components/HeaderLeft';
+import { Toolbar } from '../components/Toolbar';
+import { PropertiesPanel } from '../components/PropertiesPanel';
+import { HeaderRight } from '../components/HeaderRight';
+import { BottomControls } from '../components/BottomControls';
+import { ExportModal } from '../components/ExportModal';
+import { createAutosave, type SaveStatus } from '../storage/autosave';
+import { makeThumbnail } from '../storage/thumbnail';
+import type { Drawing, DrawingStore } from '../storage/types';
+import type { CanvasElement, ToolType, CanvasViewport } from '../types/canvas';
 
-function generateId(): string {
-  return 'drawing_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now();
+interface Props {
+  initial: Drawing;
+  /** True when `initial` is a browser backup that still has to reach the store. */
+  unsynced: boolean;
+  store: DrawingStore;
+  backup?: DrawingStore;
 }
 
-function App() {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [drawingId, setDrawingId] = useState<string>(generateId());
-  const [title, setTitle] = useState<string>('Untitled Sketch');
-  const [elements, setElements] = useState<CanvasElement[]>([]);
+export function Editor({ initial, unsynced, store, backup }: Props) {
+  const [title, setTitle] = useState<string>(initial.title);
+  const [elements, setElements] = useState<CanvasElement[]>(initial.elements);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeTool, setActiveTool] = useState<ToolType>('select');
 
@@ -43,21 +36,23 @@ function App() {
   const [viewport, setViewport] = useState<CanvasViewport>({ x: 0, y: 0, scale: 1 });
 
   // History stack for Undo / Redo
-  const [history, setHistory] = useState<CanvasElement[][]>([[]]);
+  const [history, setHistory] = useState<CanvasElement[][]>([initial.elements]);
   const [historyStep, setHistoryStep] = useState<number>(0);
 
-  // Status & Cloud Data
-  const [drawingsList, setDrawingsList] = useState<DrawingMetadata[]>([]);
-  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'local' | 'error'>('local');
-
-  // Modals
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const [isDrawingsOpen, setIsDrawingsOpen] = useState(false);
-  const [isDriveOpen, setIsDriveOpen] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [isExportOpen, setIsExportOpen] = useState(false);
 
-  const stageRef = useRef<any>(null);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stageRef = useRef<Konva.Stage | null>(null);
+  const [autosave] = useState(() =>
+    createAutosave(store, 1500, setSaveStatus, backup, (drawing) => {
+      const stage = stageRef.current;
+      try {
+        return stage ? { ...drawing, thumbnail: makeThumbnail(stage) } : drawing;
+      } catch {
+        return drawing; // Canvas already torn down: keep the last thumbnail.
+      }
+    }),
+  );
 
   // Record history snapshot
   const commitHistory = useCallback(() => {
@@ -86,103 +81,34 @@ function App() {
     }
   }, [historyStep, history]);
 
-  // Listen to Firebase Auth
-  useEffect(() => {
-    if (isFirebaseConfigured && auth) {
-      const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-        if (fbUser) {
-          setUser({
-            uid: fbUser.uid,
-            email: fbUser.email,
-            displayName: fbUser.displayName,
-            photoURL: fbUser.photoURL,
-            isAnonymous: fbUser.isAnonymous,
-          });
-        } else {
-          setUser({
-            uid: 'guest',
-            email: null,
-            displayName: 'Guest User',
-            photoURL: null,
-            isAnonymous: true,
-          });
-        }
-      });
-      return () => unsubscribe();
-    } else {
-      setUser({
-        uid: 'guest',
-        email: null,
-        displayName: 'Guest User',
-        photoURL: null,
-        isAnonymous: true,
-      });
-    }
-  }, []);
+  const save = useCallback(() => {
+    autosave.schedule({ ...initial, title, elements, updatedAt: Date.now() });
+  }, [autosave, initial, title, elements]);
 
-  // Fetch drawings list
-  const refreshDrawingsList = useCallback(async () => {
-    const list = await getUserDrawingsFromCloud(user?.uid);
-    setDrawingsList(list);
-  }, [user?.uid]);
+  // Save only real changes, so that opening a drawing does not reorder the dashboard.
+  const loaded = useRef({ title: initial.title, elements: initial.elements });
+  useEffect(() => {
+    const changed = title !== loaded.current.title || elements !== loaded.current.elements;
+    if (!changed && !unsynced) return;
+    loaded.current = { title: '', elements: [] };
+    save();
+  }, [title, elements, unsynced, save]);
 
   useEffect(() => {
-    refreshDrawingsList();
-  }, [refreshDrawingsList]);
-
-  // Load drawing from URL query param if present
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get('d');
-    if (id) {
-      loadDrawingFromCloud(id).then((data) => {
-        if (data) {
-          setDrawingId(data.id);
-          setTitle(data.title || 'Untitled Sketch');
-          setElements(data.elements || []);
-          setHistory([data.elements || []]);
-          setHistoryStep(0);
-          setSelectedIds([]);
-        }
-      });
-    }
-  }, []);
-
-  // Auto-save logic (Firebase + Google Drive + LocalStorage)
-  useEffect(() => {
-    setSaveStatus('saving');
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-
-    saveTimerRef.current = setTimeout(async () => {
-      const drawingData: ExcalidrawFileData = {
-        id: drawingId,
-        title,
-        elements,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        userId: user?.uid || 'guest',
-      };
-
-      try {
-        const result = await saveDrawingToCloud(drawingData, user?.uid);
-        setSaveStatus(result.source === 'local' ? 'local' : 'saved');
-        refreshDrawingsList();
-
-        const url = new URL(window.location.href);
-        if (url.searchParams.get('d') !== drawingId) {
-          url.searchParams.set('d', drawingId);
-          window.history.replaceState({}, '', url.toString());
-        }
-      } catch (err) {
-        console.error('Save error:', err);
-        setSaveStatus('error');
-      }
-    }, 1500);
-
+    const flush = () => void autosave.flush();
+    window.addEventListener('pagehide', flush);
     return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      window.removeEventListener('pagehide', flush);
+      flush();
     };
-  }, [elements, title, drawingId, user?.uid, refreshDrawingsList]);
+  }, [autosave]);
+
+  useEffect(() => {
+    if (saveStatus === 'saved') return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [saveStatus]);
 
   // Group Selected Elements
   const handleGroupSelected = useCallback(() => {
@@ -354,22 +280,6 @@ function App() {
     handleRedo,
   ]);
 
-  // Handle New Drawing
-  const handleNewDrawing = () => {
-    const newId = generateId();
-    setDrawingId(newId);
-    setTitle('Untitled Sketch');
-    setElements([]);
-    setSelectedIds([]);
-    setHistory([[]]);
-    setHistoryStep(0);
-    setViewport({ x: 0, y: 0, scale: 1 });
-
-    const url = new URL(window.location.href);
-    url.searchParams.set('d', newId);
-    window.history.pushState({}, '', url.toString());
-  };
-
   // Image Upload Handler
   const handleImageUpload = (file: File) => {
     const reader = new FileReader();
@@ -415,17 +325,10 @@ function App() {
   const canGroup = selectedIds.length >= 2;
   const canUngroup = selectedElements.some((el) => !!el.groupId);
 
-  const currentDrawing: ExcalidrawFileData = {
-    id: drawingId,
-    title,
-    elements,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    userId: user?.uid || 'guest',
-  };
+  const currentDrawing: Drawing = { ...initial, title, elements };
 
   return (
-    <div className="w-screen h-screen overflow-hidden bg-[var(--color-paper)] text-[var(--color-ink)] font-sans relative select-none">
+    <div className="w-screen h-dvh overflow-hidden bg-[var(--color-paper)] text-[var(--color-ink)] font-sans relative select-none">
       {/* Top Header Bar Container */}
       <header className="fixed top-4 inset-x-0 z-40 pointer-events-none select-none">
         <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between">
@@ -437,18 +340,13 @@ function App() {
               canRedo={historyStep < history.length - 1}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              onNewDrawing={handleNewDrawing}
             />
           </div>
 
           <div className="pointer-events-auto">
             <HeaderRight
               saveStatus={saveStatus}
-              user={user}
-              isDriveConnected={isGoogleDriveConnected()}
-              onOpenAuth={() => setIsAuthOpen(true)}
-              onOpenDrawings={() => setIsDrawingsOpen(true)}
-              onOpenGoogleDrive={() => setIsDriveOpen(true)}
+              onRetry={save}
               onOpenExport={() => setIsExportOpen(true)}
             />
           </div>
@@ -456,9 +354,9 @@ function App() {
       </header>
 
       {/* Contextual Properties Inspector Container */}
-      <div className="fixed top-20 inset-x-0 z-40 pointer-events-none select-none">
+      <div className="fixed top-20 max-sm:top-auto max-sm:bottom-36 inset-x-0 z-40 pointer-events-none select-none">
         <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex">
-          <div className="pointer-events-auto">
+          <div className="pointer-events-auto max-sm:w-full max-sm:max-h-[38vh] max-sm:overflow-y-auto max-sm:*:w-full">
             <PropertiesPanel
               selectedElements={selectedElements}
               strokeColor={strokeColor}
@@ -521,7 +419,7 @@ function App() {
       />
 
       {/* Bottom Right: Zoom & Viewport Controls Container */}
-      <div className="fixed bottom-6 inset-x-0 z-40 pointer-events-none select-none">
+      <div className="fixed bottom-6 max-sm:bottom-20 inset-x-0 z-40 pointer-events-none select-none">
         <div className="container max-w-7xl mx-auto px-4 sm:px-6 flex justify-end">
           <div className="pointer-events-auto">
             <BottomControls
@@ -551,66 +449,6 @@ function App() {
       />
 
       {/* Dialog Modals */}
-      <AuthModal
-        isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
-        user={user}
-        onAuthSuccess={refreshDrawingsList}
-      />
-
-      <MyDrawingsModal
-        isOpen={isDrawingsOpen}
-        onClose={() => setIsDrawingsOpen(false)}
-        drawings={drawingsList}
-        activeDrawingId={drawingId}
-        onSelectDrawing={async (id) => {
-          const loaded = await loadDrawingFromCloud(id);
-          if (loaded) {
-            setDrawingId(loaded.id);
-            setTitle(loaded.title || 'Untitled Sketch');
-            setElements(loaded.elements || []);
-            setHistory([loaded.elements || []]);
-            setHistoryStep(0);
-            const url = new URL(window.location.href);
-            url.searchParams.set('d', loaded.id);
-            window.history.pushState({}, '', url.toString());
-          }
-        }}
-        onNewDrawing={handleNewDrawing}
-        onDeleteDrawing={async (id) => {
-          await deleteDrawingFromCloud(id, user?.uid);
-          await refreshDrawingsList();
-          if (drawingId === id) handleNewDrawing();
-        }}
-        onDuplicateDrawing={async (id) => {
-          const src = await loadDrawingFromCloud(id);
-          if (src) {
-            const duplicated: ExcalidrawFileData = {
-              ...src,
-              id: generateId(),
-              title: `${src.title} (Copy)`,
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-            };
-            await saveDrawingToCloud(duplicated, user?.uid);
-            await refreshDrawingsList();
-          }
-        }}
-      />
-
-      <GoogleDriveModal
-        isOpen={isDriveOpen}
-        onClose={() => setIsDriveOpen(false)}
-        currentDrawing={currentDrawing}
-        onLoadDrawing={(data) => {
-          setDrawingId(data.id);
-          setTitle(data.title || 'Untitled Sketch');
-          setElements(data.elements || []);
-          setHistory([data.elements || []]);
-          setHistoryStep(0);
-        }}
-      />
-
       <ExportModal
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}
@@ -621,4 +459,3 @@ function App() {
   );
 }
 
-export default App;
