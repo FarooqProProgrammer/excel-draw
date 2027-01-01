@@ -30,21 +30,21 @@ in `Editor.tsx`, existing Konva stage for PNG.
 **Produces:** `toClipboard(elements): string`, `parseElements(text): CanvasElement[] | null`,
 `centreAt(elements, point): CanvasElement[]`, `textElement(text, point)`,
 `imageElement(src, width, height, point)`
-- [ ] Failing tests: round trip, saved drawing, bad input is `null`, remote `src` is `null`, centring, image capped at 320
-- [ ] Implement; tests pass; commit
+- [x] Failing tests: round trip, saved drawing, bad input is `null`, remote `src` is `null`, centring, image capped at 320
+- [x] Implement; tests pass; commit
 
 ### Task 2: Paste, drop, open
-**Files:** Modify `src/routes/Editor.tsx`, `src/components/BoardTools.tsx`
+**Files:** Modify `src/routes/Editor.tsx`, `src/components/ExportModal.tsx`
 **Consumes:** Task 1
-- [ ] Replace Ctrl+C / Ctrl+V key handling with `copy` / `paste` events
-- [ ] Drop handler and "Open JSON file" button sharing one `addFiles(files, point)`; failure message
-- [ ] Browser check; commit
+- [x] Replace Ctrl+C / Ctrl+V key handling with `copy` / `paste` events
+- [x] Drop handler and "Open a JSON file" button (in the export dialog: the header has no room) sharing one `addFiles(files, point)`; failure message
+- [x] Browser check; commit
 
 ### Task 3: Export area
 **Files:** Create `src/lib/exportImage.ts`, test `tests/exportImage.test.ts`; modify
 `src/components/ExportModal.tsx`, `src/routes/Editor.tsx`
 **Produces:** `pixelRatio(width, height, wanted): { ratio: number; capped: boolean }` (max side 8192,
 max area 16777216), `exportPng(stage, opts): { url: string; capped: boolean } | null`
-- [ ] Failing tests for `pixelRatio`; implement
-- [ ] Area choice in the dialog (board default, selection, view)
-- [ ] Browser check; commit
+- [x] Failing tests for `pixelRatio`; implement
+- [x] Area choice in the dialog (board default, selection, view)
+- [x] Browser check; commit

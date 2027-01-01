@@ -11,11 +11,21 @@ import { ArrangeControls, dashFor, type LineStyle } from '../components/ArrangeC
 import { ContextMenu, type MenuItem } from '../components/ContextMenu';
 import { align, cloneElements, distribute, reorder } from '../lib/arrange';
 import { elementBox, fitViewport } from '../lib/board';
+import { centreAt, imageElement, parseElements, textElement, toClipboard, type Point } from '../lib/importBoard';
 import { useEditorMcp } from '../mcp/useEditorMcp';
 import { createAutosave, type SaveStatus } from '../storage/autosave';
 import { makeThumbnail } from '../storage/thumbnail';
 import type { Drawing, DrawingStore } from '../storage/types';
 import type { CanvasElement, ToolType, CanvasViewport } from '../types/canvas';
+
+function readDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
 
 interface Props {
   initial: Drawing;
@@ -161,9 +171,14 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
   );
 
   const clipboard = useRef<CanvasElement[]>([]);
+  const copied = useRef('');
   const handleCopy = useCallback(() => {
     const picked = elements.filter((el) => selectedIds.includes(el.id));
-    if (picked.length) clipboard.current = picked;
+    if (!picked.length) return null;
+    clipboard.current = picked;
+    // What we put on the system clipboard, to recognise our own copy when it is pasted.
+    copied.current = toClipboard(picked);
+    return copied.current;
   }, [elements, selectedIds]);
   const handlePaste = useCallback(() => {
     insertCopies(clipboard.current);
@@ -250,16 +265,6 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
         if (e.key.toLowerCase() === 'f') {
           e.preventDefault();
           setFinding(true);
-          return;
-        }
-        if (e.key.toLowerCase() === 'c') {
-          e.preventDefault();
-          handleCopy();
-          return;
-        }
-        if (e.key.toLowerCase() === 'v') {
-          e.preventDefault();
-          handlePaste();
           return;
         }
         if (e.key === ']' || e.key === '[') {
@@ -349,53 +354,109 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
     handleDeleteSelected,
     handleUndo,
     handleRedo,
-    handleCopy,
-    handlePaste,
     handleToggleLock,
     change,
     presenting,
   ]);
 
-  // Image Upload Handler
-  const handleImageUpload = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      const img = new Image();
-      img.src = dataUrl;
-      img.onload = () => {
-        const newId = 'img_' + Date.now();
-        const maxDim = 320;
-        let w = img.width;
-        let h = img.height;
-        if (w > maxDim || h > maxDim) {
-          const ratio = Math.min(maxDim / w, maxDim / h);
-          w *= ratio;
-          h *= ratio;
+  /** The board point under the middle of the window. */
+  const viewCentre = useCallback(
+    (): Point => ({
+      x: (window.innerWidth / 2 - viewport.x) / viewport.scale,
+      y: (window.innerHeight / 2 - viewport.y) / viewport.scale,
+    }),
+    [viewport]
+  );
+
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  /** Adds new shapes on top of the board and selects them, as one undo step. */
+  const addElements = useCallback(
+    (added: CanvasElement[]) => {
+      if (!added.length) return;
+      change((prev) => [...prev, ...added]);
+      setSelectedIds(added.map((el) => el.id));
+      setActiveTool('select');
+    },
+    [change]
+  );
+
+  /** Images and saved drawing files, dropped, pasted or picked. */
+  const addFiles = useCallback(
+    async (files: File[], point: Point) => {
+      const added: CanvasElement[] = [];
+      const failed: string[] = [];
+      for (const [i, file] of files.entries()) {
+        const at = { x: point.x + i * 24, y: point.y + i * 24 };
+        try {
+          if (file.type.startsWith('image/')) {
+            const src = await readDataUrl(file);
+            const img = new Image();
+            img.src = src;
+            await img.decode();
+            added.push(imageElement(src, img.width || 320, img.height || 320, at));
+          } else {
+            const parsed = parseElements(await file.text());
+            if (!parsed?.length) throw new Error('No shapes in file');
+            added.push(...centreAt(cloneElements(parsed, 0), at));
+          }
+        } catch (error) {
+          console.error('Could not add file', error);
+          failed.push(file.name || 'that file');
         }
+      }
+      addElements(added);
+      setNotice(failed.length ? `Could not open ${failed.join(', ')}. Use an image or an ExcelDraw JSON file.` : '');
+    },
+    [addElements]
+  );
 
-        const newEl: CanvasElement = {
-          id: newId,
-          type: 'image',
-          x: (-viewport.x + window.innerWidth / 2) / viewport.scale - w / 2,
-          y: (-viewport.y + window.innerHeight / 2) / viewport.scale - h / 2,
-          width: w,
-          height: h,
-          src: dataUrl,
-          stroke: '',
-          fill: '',
-          strokeWidth: 0,
-          opacity: 1,
-        };
-
-        setElements((prev) => [...prev, newEl]);
-        setSelectedIds([newId]);
-        setActiveTool('select');
-        commitHistory();
-      };
+  useEffect(() => {
+    // Typing fields, dialogs and menus keep the browser's own copy and paste.
+    const ignored = (e: Event) =>
+      presenting || !!(e.target as HTMLElement).closest?.('input, textarea, select, [role=dialog], [role=menu]');
+    const onCopy = (e: ClipboardEvent) => {
+      if (ignored(e)) return;
+      const text = handleCopy();
+      if (!text) return;
+      e.clipboardData?.setData('text/plain', text);
+      e.preventDefault();
     };
-    reader.readAsDataURL(file);
-  };
+    const onPaste = (e: ClipboardEvent) => {
+      if (ignored(e)) return;
+      e.preventDefault();
+      const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+      if (images.length) return void addFiles(images, viewCentre());
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      // Our own copy keeps stepping away from the original.
+      if (!text || text === copied.current) return handlePaste();
+      const parsed = parseElements(text);
+      if (parsed) addElements(centreAt(cloneElements(parsed, 0), viewCentre()));
+      else if (text.trim()) addElements([textElement(text.replace(/\r\n?/g, '\n').trimEnd(), viewCentre())]);
+    };
+    window.addEventListener('copy', onCopy);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [presenting, handleCopy, handlePaste, addElements, addFiles, viewCentre]);
+
+  function onDrop(e: React.DragEvent) {
+    const files = [...e.dataTransfer.files];
+    if (!files.length) return;
+    e.preventDefault();
+    if (presenting) return;
+    void addFiles(files, {
+      x: (e.clientX - viewport.x) / viewport.scale,
+      y: (e.clientY - viewport.y) / viewport.scale,
+    });
+  }
 
   const selectedElements = elements.filter((el) => selectedIds.includes(el.id));
   const canGroup = selectedIds.length >= 2;
@@ -464,7 +525,16 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
 
   const none = selectedIds.length === 0;
   const menuItems: MenuItem[] = [
-    { label: 'Copy', keys: 'Ctrl C', run: handleCopy, disabled: none },
+    {
+      label: 'Copy',
+      keys: 'Ctrl C',
+      run: () => {
+        const text = handleCopy();
+        // Without this, Ctrl+V after a menu copy would paste whatever was copied before.
+        if (text) navigator.clipboard?.writeText(text).catch(() => {});
+      },
+      disabled: none,
+    },
     { label: 'Paste', keys: 'Ctrl V', run: handlePaste, disabled: !clipboard.current.length },
     { label: 'Duplicate', keys: 'Ctrl D', run: handleDuplicateSelected, disabled: none },
     { label: 'Group', keys: 'Ctrl G', run: handleGroupSelected, disabled: selectedIds.length < 2, divider: true },
@@ -481,7 +551,12 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
     selectedIds.length > 0 || !['select', 'pan', 'eraser', 'image', 'laser', 'frame'].includes(activeTool);
 
   return (
-    <div data-drawing={initial.id} onContextMenu={openMenu} className="w-screen h-dvh overflow-hidden bg-[var(--color-paper)] text-[var(--color-ink)] font-sans relative select-none">
+    <div
+      data-drawing={initial.id}
+      onContextMenu={openMenu}
+      onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+      onDrop={onDrop}
+      className="w-screen h-dvh overflow-hidden bg-[var(--color-paper)] text-[var(--color-ink)] font-sans relative select-none">
       <EditorTopBar
         title={title}
         onTitleChange={setTitle}
@@ -570,7 +645,7 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
       <Toolbar
         activeTool={activeTool}
         setActiveTool={setActiveTool}
-        onImageUpload={handleImageUpload}
+        onImageUpload={(file) => void addFiles([file], viewCentre())}
       />
 
       <div className="fixed z-40 pointer-events-none max-md:inset-x-0 max-md:bottom-[4.5rem] md:right-3 md:bottom-3 flex justify-center">
@@ -609,6 +684,12 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
         stageRef={stageRef}
       />
 
+      {notice && (
+        <p role="alert" className="dock fixed z-50 top-16 left-1/2 -translate-x-1/2 w-[min(26rem,calc(100vw-1rem))] rounded-xl px-3 py-2 text-sm font-medium text-[var(--color-danger)]">
+          {notice}
+        </p>
+      )}
+
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
 
       {/* Dialog Modals */}
@@ -617,6 +698,8 @@ export function Editor({ initial, unsynced, store, backup }: Props) {
         onClose={() => setIsExportOpen(false)}
         stageRef={stageRef}
         currentDrawing={currentDrawing}
+        selectedIds={selectedIds}
+        onOpenFiles={(files) => void addFiles(files, viewCentre())}
       />
     </div>
   );
